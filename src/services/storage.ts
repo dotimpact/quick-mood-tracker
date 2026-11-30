@@ -1,5 +1,13 @@
-import { MoodLog, AppSettings, MoodLevel, RoutineItem, RoutineDayLog } from '../types';
+import {
+  MoodLog,
+  AppSettings,
+  MoodLevel,
+  RoutineItem,
+  RoutineDayLog,
+  HybridNotificationConfig,
+} from '../types';
 import { DEFAULT_ROUTINES } from '../constants/presets';
+import { DEFAULT_HYBRID_NOTIFICATION } from './adaptiveNotification';
 import { syncNativeNotifications } from './notification';
 
 const DB_NAME = 'MinimalMoodTrackerDB';
@@ -11,6 +19,8 @@ const SETTINGS_KEY = 'minimal_mood_settings_v1';
 
 const DEFAULT_SETTINGS: AppSettings = {
   notificationsEnabled: true,
+  notificationMode: 'hybrid',
+  hybridNotification: DEFAULT_HYBRID_NOTIFICATION,
   slots: [
     { id: 'morning', time: '09:00', enabled: true },
     { id: 'noon', time: '13:00', enabled: false },
@@ -742,6 +752,61 @@ export async function importMoodistoryCsvOrJson(rawContent: string): Promise<num
   return importedCount;
 }
 
+function mergeHybridConfig(raw: unknown): HybridNotificationConfig {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<HybridNotificationConfig>;
+  return {
+    ...DEFAULT_HYBRID_NOTIFICATION,
+    ...src,
+    intervalMinutes:
+      typeof src.intervalMinutes === 'number' && src.intervalMinutes >= 30
+        ? Math.min(360, Math.round(src.intervalMinutes))
+        : DEFAULT_HYBRID_NOTIFICATION.intervalMinutes,
+    adaptiveEnabled:
+      typeof src.adaptiveEnabled === 'boolean'
+        ? src.adaptiveEnabled
+        : DEFAULT_HYBRID_NOTIFICATION.adaptiveEnabled,
+    adaptiveMeals:
+      typeof src.adaptiveMeals === 'boolean'
+        ? src.adaptiveMeals
+        : DEFAULT_HYBRID_NOTIFICATION.adaptiveMeals,
+    includeMeals:
+      typeof src.includeMeals === 'boolean'
+        ? src.includeMeals
+        : DEFAULT_HYBRID_NOTIFICATION.includeMeals,
+    weekdayMeals: {
+      ...DEFAULT_HYBRID_NOTIFICATION.weekdayMeals,
+      ...(src.weekdayMeals || {}),
+    },
+    weekendMeals: {
+      ...DEFAULT_HYBRID_NOTIFICATION.weekendMeals,
+      ...(src.weekendMeals || {}),
+    },
+    weekdayWindow: {
+      ...DEFAULT_HYBRID_NOTIFICATION.weekdayWindow,
+      ...(src.weekdayWindow || {}),
+    },
+    weekendWindow: {
+      ...DEFAULT_HYBRID_NOTIFICATION.weekendWindow,
+      ...(src.weekendWindow || {}),
+    },
+    quietHours: {
+      ...DEFAULT_HYBRID_NOTIFICATION.quietHours,
+      ...(src.quietHours || {}),
+    },
+    cooldownEnabled:
+      typeof src.cooldownEnabled === 'boolean'
+        ? src.cooldownEnabled
+        : DEFAULT_HYBRID_NOTIFICATION.cooldownEnabled,
+    cooldownMinutes:
+      typeof src.cooldownMinutes === 'number' && src.cooldownMinutes >= 0
+        ? Math.round(src.cooldownMinutes)
+        : DEFAULT_HYBRID_NOTIFICATION.cooldownMinutes,
+    disabledSlotKeys: Array.isArray(src.disabledSlotKeys)
+      ? src.disabledSlotKeys.filter((k): k is string => typeof k === 'string')
+      : [],
+  };
+}
+
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
@@ -753,6 +818,11 @@ export function loadSettings(): AppSettings {
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      notificationMode:
+        parsed.notificationMode === 'slots' || parsed.notificationMode === 'hybrid'
+          ? parsed.notificationMode
+          : DEFAULT_SETTINGS.notificationMode,
+      hybridNotification: mergeHybridConfig(parsed.hybridNotification),
       nudgeEnabled:
         typeof parsed.nudgeEnabled === 'boolean'
           ? parsed.nudgeEnabled
@@ -773,8 +843,10 @@ export function loadSettings(): AppSettings {
   }
 }
 
-export function saveSettings(settings: AppSettings): void {
+export function saveSettings(settings: AppSettings, logs?: MoodLog[]): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  syncNativeNotifications(settings);
+  if (logs) {
+    syncNativeNotifications(settings, logs);
+  }
   syncNudgeSettingsToWidgetStorage(settings);
 }

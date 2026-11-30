@@ -43,8 +43,77 @@ export interface NotificationSlot {
   enabled: boolean;
 }
 
+export type NotificationMode = 'hybrid' | 'slots';
+
+// JavaScript Date.getDay(): 0=Sun, 1=Mon, ..., 6=Sat
+export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export type NotificationAnchorKind =
+  | 'wake'
+  | 'breakfast'
+  | 'lunch'
+  | 'dinner'
+  | 'night'
+  | 'interval'
+  | 'custom';
+
+export interface MealAnchorTimes {
+  breakfast: string; // "HH:mm"
+  lunch: string;     // "HH:mm"
+  dinner: string;    // "HH:mm"
+}
+
+export interface TimeWindow {
+  start: string;     // "HH:mm"
+  end: string;       // "HH:mm"
+}
+
+export interface QuietHoursConfig {
+  enabled: boolean;
+  start: string;     // "HH:mm" e.g. "23:00"
+  end: string;       // "HH:mm" e.g. "05:30"
+}
+
+export interface HybridNotificationConfig {
+  intervalMinutes: number;       // 60 | 90 | 120 | 180
+  adaptiveEnabled: boolean;      // Learn weekday windows & snap interval slots
+  adaptiveMeals: boolean;        // Also drift meal anchors slightly from meal logs (default false)
+  includeMeals: boolean;         // Anchor notifications around breakfast/lunch/dinner
+  weekdayMeals: MealAnchorTimes; // Mon-Fri meal post times
+  weekendMeals: MealAnchorTimes; // Sat-Sun meal post times
+  weekdayWindow: TimeWindow;     // Mon-Fri fallback active window
+  weekendWindow: TimeWindow;     // Sat-Sun fallback active window
+  quietHours: QuietHoursConfig;  // Hard quiet-hours guard
+  cooldownEnabled: boolean;      // Skip notification if logged recently
+  cooldownMinutes: number;       // 0 = auto (40% of interval, clamped 20..45m)
+  disabledSlotKeys: string[];    // Per-weekday slot keys muted by the user
+}
+
+export interface ScheduledNotificationSlot {
+  key: string;                   // Stable key e.g. "1-breakfast" or "1-seg2-0"
+  weekday: WeekdayIndex;
+  time: string;                  // "HH:mm"
+  minutes: number;               // 0..1439
+  kind: NotificationAnchorKind;
+  label: string;                 // Short Japanese label e.g. "朝食後", "定期"
+  adjusted: boolean;             // Snapped using historical logs
+  unadjustedZone: boolean;       // Sparse zone kept on base interval
+  deltaMinutes: number;          // Shift from base position in minutes
+  enabled: boolean;
+}
+
+export interface WeeklyNotificationPlan {
+  mode: NotificationMode;
+  generatedAt: number;
+  cooldownMinutes: number;
+  days: Record<WeekdayIndex, ScheduledNotificationSlot[]>;
+  windows: Record<WeekdayIndex, { start: string; end: string; learnedDays: number }>;
+}
+
 export interface AppSettings {
   notificationsEnabled: boolean;
+  notificationMode: NotificationMode;
+  hybridNotification: HybridNotificationConfig;
   slots: NotificationSlot[];
   nudgeEnabled: boolean;
   nudgeIntervalMinutes: number; // Default 60 (1 hour)

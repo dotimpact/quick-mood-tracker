@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   AppSettings,
   AppTab,
@@ -25,7 +25,8 @@ import {
   seedInitialRoutinesIfEmpty,
   syncRoutineProgressToWidgetStorage,
 } from './services/storage';
-import { startNotificationScheduler } from './services/notification';
+import { startNotificationScheduler, syncNativeNotifications } from './services/notification';
+import { buildWeeklyNotificationPlan } from './services/adaptiveNotification';
 import {
   clearNativeSyncFolder,
   getNativeSyncStatus,
@@ -281,16 +282,32 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Start notification scheduler
+  const weeklyNotificationPlan = useMemo(
+    () => buildWeeklyNotificationPlan(settings, logs),
+    [settings, logs]
+  );
+  const weeklyPlanRef = useRef(weeklyNotificationPlan);
+  weeklyPlanRef.current = weeklyNotificationPlan;
+  const latestLogTsRef = useRef<number | undefined>(logs[0]?.timestamp);
+  latestLogTsRef.current = logs[0]?.timestamp;
+
+  // Sync adaptive weekly notification schedule to Android native AlarmManager whenever plan changes
+  useEffect(() => {
+    syncNativeNotifications(settings, logs, weeklyNotificationPlan);
+  }, [settings, logs, weeklyNotificationPlan]);
+
+  // Start notification scheduler (foreground Web fallback + native sync on mount)
   useEffect(() => {
     const stop = startNotificationScheduler(
-      () => settings,
+      () => settingsRef.current,
+      () => weeklyPlanRef.current,
+      () => latestLogTsRef.current,
       () => {
         setIsSheetOpen(true);
       }
     );
     return stop;
-  }, [settings]);
+  }, []);
 
   const handleOpenQuickEntry = useCallback((mood: MoodLevel = 4) => {
     setEditingLog(null);
@@ -481,7 +498,7 @@ export const App: React.FC = () => {
   const handleUpdateSettings = (next: AppSettings) => {
     const turnedSyncOn = !settings.dailySyncEnabled && next.dailySyncEnabled;
     setSettings(next);
-    saveSettings(next);
+    saveSettings(next, logs);
     if (turnedSyncOn) {
       const pendingDates = getPendingSyncDates();
       if (pendingDates.length > 0) {
@@ -753,6 +770,8 @@ export const App: React.FC = () => {
       <SettingsModal
         isOpen={isSettingsOpen}
         settings={settings}
+        logs={logs}
+        weeklyPlan={weeklyNotificationPlan}
         onUpdateSettings={handleUpdateSettings}
         onClose={() => setIsSettingsOpen(false)}
         onExportJson={handleExportJson}

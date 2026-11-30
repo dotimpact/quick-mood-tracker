@@ -689,6 +689,23 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun syncWeeklyNotifications(
+            enabled: Boolean,
+            weeklyScheduleJson: String,
+            cooldownMinutes: Int
+        ) {
+            if (enabled) {
+                activity.ensureNotificationPermissionIfNeeded(sendTestAfter = false)
+            }
+            ReminderReceiver.saveAndScheduleWeekly(
+                context,
+                enabled,
+                weeklyScheduleJson,
+                cooldownMinutes
+            )
+        }
+
+        @JavascriptInterface
         fun performHaptic(kind: String) {
             val constant = when (kind) {
                 "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
