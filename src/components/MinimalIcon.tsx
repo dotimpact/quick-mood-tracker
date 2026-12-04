@@ -65,6 +65,8 @@ import {
   Presentation,
   ChefHat,
   TentTree,
+  PawPrint,
+  Hospital,
   createLucideIcon,
   type LucideIcon,
 } from 'lucide-react';
@@ -99,6 +101,8 @@ const LUCIDE_ICONS: Record<string, LucideIcon> = {
   Presentation,
   ChefHat,
   TentTree,
+  PawPrint,
+  Hospital,
   Croissant,
   Sandwich,
   CookingPot,
