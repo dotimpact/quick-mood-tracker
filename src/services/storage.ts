@@ -5,6 +5,7 @@ import {
   RoutineItem,
   RoutineDayLog,
   HybridNotificationConfig,
+  RoutineReminderSettings,
 } from '../types';
 import { DEFAULT_ROUTINES } from '../constants/presets';
 import { DEFAULT_HYBRID_NOTIFICATION } from './adaptiveNotification';
@@ -16,6 +17,13 @@ const STORE_LOGS = 'logs';
 const STORE_ROUTINES = 'routines';
 const STORE_ROUTINE_LOGS = 'routine_logs';
 const SETTINGS_KEY = 'minimal_mood_settings_v1';
+
+export const DEFAULT_ROUTINE_REMINDER_SETTINGS: RoutineReminderSettings = {
+  enabled: true,
+  summaryEnabled: true,
+  summaryTime: '21:00',
+  disabledSlotKeys: [],
+};
 
 const DEFAULT_SETTINGS: AppSettings = {
   notificationsEnabled: true,
@@ -29,6 +37,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   nudgeEnabled: true,
   nudgeIntervalMinutes: 60,
   dailySyncEnabled: true,
+  routineReminders: DEFAULT_ROUTINE_REMINDER_SETTINGS,
 };
 
 export function getCalendarDayKey(date: Date): string {
@@ -807,6 +816,25 @@ function mergeHybridConfig(raw: unknown): HybridNotificationConfig {
   };
 }
 
+export function normalizeRoutineReminderSettings(raw: unknown): RoutineReminderSettings {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<RoutineReminderSettings>;
+  return {
+    enabled:
+      typeof src.enabled === 'boolean' ? src.enabled : DEFAULT_ROUTINE_REMINDER_SETTINGS.enabled,
+    summaryEnabled:
+      typeof src.summaryEnabled === 'boolean'
+        ? src.summaryEnabled
+        : DEFAULT_ROUTINE_REMINDER_SETTINGS.summaryEnabled,
+    summaryTime:
+      typeof src.summaryTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(src.summaryTime)
+        ? src.summaryTime
+        : DEFAULT_ROUTINE_REMINDER_SETTINGS.summaryTime,
+    disabledSlotKeys: Array.isArray(src.disabledSlotKeys)
+      ? src.disabledSlotKeys.filter((k): k is string => typeof k === 'string')
+      : [],
+  };
+}
+
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
@@ -835,6 +863,7 @@ export function loadSettings(): AppSettings {
         typeof parsed.dailySyncEnabled === 'boolean'
           ? parsed.dailySyncEnabled
           : DEFAULT_SETTINGS.dailySyncEnabled,
+      routineReminders: normalizeRoutineReminderSettings(parsed.routineReminders),
     };
     syncNudgeSettingsToWidgetStorage(merged);
     return merged;

@@ -118,6 +118,29 @@ export interface AppSettings {
   nudgeEnabled: boolean;
   nudgeIntervalMinutes: number; // Default 60 (1 hour)
   dailySyncEnabled: boolean;
+  routineReminders: RoutineReminderSettings;
+}
+
+export interface RoutineReminderSettings {
+  enabled: boolean;        // Per-routine reminders at each routine's usual time
+  summaryEnabled: boolean; // Evening digest of routines still open today
+  summaryTime: string;     // "HH:mm", default "21:00"
+  disabledSlotKeys: string[]; // Per-weekday routine slots muted by the user, "<weekday>-<routineId>"
+}
+
+export interface RoutineReminderSlot {
+  key: string;             // "<weekday>-<routineId>"
+  weekday: WeekdayIndex;
+  time: string | null;     // Learned "HH:mm", null while there is too little history
+  enabled: boolean;
+}
+
+export interface RoutineReminderPlan {
+  routineId: string;
+  title: string;
+  icon: string;
+  samples: number;         // Completions with a time of day in the lookback window
+  days: Record<WeekdayIndex, RoutineReminderSlot>;
 }
 
 export interface RoutineItem {

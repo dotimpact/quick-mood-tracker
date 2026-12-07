@@ -50,7 +50,8 @@ class MainActivity : Activity() {
         val mood: Int?,
         val openSheet: Boolean,
         val launchCamera: Boolean = false,
-        val tab: String? = null
+        val tab: String? = null,
+        val routineId: String? = null
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,7 +61,7 @@ class MainActivity : Activity() {
         window?.navigationBarColor = Color.parseColor("#111214")
 
         ReminderReceiver.createNotificationChannel(this)
-        if (ReminderReceiver.isRemindersEnabledInPrefs(this)) {
+        if (ReminderReceiver.isRemindersEnabledInPrefs(this) || RoutineReminders.isEnabledInPrefs(this)) {
             ensureNotificationPermissionIfNeeded(sendTestAfter = false)
         }
 
@@ -176,7 +177,8 @@ class MainActivity : Activity() {
         val startUrl = if (initialReq != null) {
             when {
                 initialReq.mood != null -> "$baseUrl?mood=${initialReq.mood}&openSheet=1"
-                initialReq.tab != null && !initialReq.openSheet -> "$baseUrl?tab=${initialReq.tab}"
+                initialReq.tab != null && !initialReq.openSheet -> "$baseUrl?tab=${initialReq.tab}" +
+                    (initialReq.routineId?.let { "&routine=${Uri.encode(it)}" } ?: "")
                 initialReq.openSheet -> "$baseUrl?openSheet=1"
                 else -> baseUrl
             }
@@ -265,12 +267,14 @@ class MainActivity : Activity() {
             val launchCamera = cameraParam == "1" || cameraParam == "true"
             val tabParam = data.getQueryParameter("tab")?.lowercase()
                 ?.takeIf { it == "routines" || it == "timeline" || it == "pixels" }
+            val routineParam = data.getQueryParameter("routine")?.takeIf { it.isNotBlank() }
             if (mood != null || openSheet || launchCamera || tabParam != null) {
                 return QuickEntryRequest(
                     mood = mood,
                     openSheet = mood != null || openSheet || launchCamera,
                     launchCamera = launchCamera,
-                    tab = tabParam
+                    tab = tabParam,
+                    routineId = routineParam
                 )
             }
         }
@@ -287,7 +291,8 @@ class MainActivity : Activity() {
                 mood = extraMood,
                 openSheet = extraMood != null || extraOpenSheet || extraLaunchCamera,
                 launchCamera = extraLaunchCamera,
-                tab = extraOpenTab
+                tab = extraOpenTab,
+                routineId = intent.getStringExtra(EXTRA_ROUTINE_ID)?.takeIf { it.isNotBlank() }
             )
         }
 
@@ -301,6 +306,7 @@ class MainActivity : Activity() {
         intent.removeExtra(PhotoMoodWidgetProvider.EXTRA_OPEN_SHEET)
         intent.removeExtra(PhotoMoodWidgetProvider.EXTRA_LAUNCH_CAMERA)
         intent.removeExtra(PhotoMoodWidgetProvider.EXTRA_OPEN_TAB)
+        intent.removeExtra(EXTRA_ROUTINE_ID)
     }
 
     fun launchCameraCapture(fromWidget: Boolean = false) {
@@ -455,6 +461,7 @@ class MainActivity : Activity() {
             if (request.mood != null) put("mood", request.mood)
             put("openSheet", request.openSheet)
             if (request.tab != null) put("tab", request.tab)
+            if (request.routineId != null) put("routineId", request.routineId)
         }
         val script = """
             (function() {
@@ -706,6 +713,15 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun syncRoutineReminders(stateJson: String) {
+            val wasEnabled = RoutineReminders.isEnabledInPrefs(context)
+            RoutineReminders.saveState(appContext, stateJson)
+            if (!wasEnabled && RoutineReminders.isEnabledInPrefs(context)) {
+                activity.ensureNotificationPermissionIfNeeded(sendTestAfter = false)
+            }
+        }
+
+        @JavascriptInterface
         fun performHaptic(kind: String) {
             val constant = when (kind) {
                 "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -781,6 +797,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        const val EXTRA_ROUTINE_ID = "com.minimal.moodtracker.EXTRA_ROUTINE_ID"
         private const val REQUEST_SELECT_FILE = 2001
         private const val REQUEST_POST_NOTIFICATIONS = 2002
         private const val REQUEST_CAPTURE_PHOTO = 2003

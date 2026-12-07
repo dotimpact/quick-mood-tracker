@@ -56,7 +56,7 @@ export const DEFAULT_HYBRID_NOTIFICATION: HybridNotificationConfig = {
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LOOKBACK_DAYS = 90;
+export const LOOKBACK_DAYS = 90;
 const HALF_LIFE_DAYS = 28;
 const SPARSE_EVIDENCE_THRESHOLD = 1.2;
 
@@ -70,9 +70,15 @@ interface ParsedLogPoint {
   activities: string[];
 }
 
-interface WeightedValue {
+export interface WeightedValue {
   value: number;
   weight: number;
+}
+
+/** Recency weight shared by mood and routine learning: halves every HALF_LIFE_DAYS. */
+export function recencyWeight(timestamp: number, nowMs: number): number {
+  const ageDays = Math.max(0, (nowMs - timestamp) / DAY_MS);
+  return Math.pow(0.5, ageDays / HALF_LIFE_DAYS);
 }
 
 export function isWeekendDay(weekday: WeekdayIndex): boolean {
@@ -125,7 +131,7 @@ export function isInQuietHours(
   return minutes >= start || minutes < end;
 }
 
-function weightedMedian(items: WeightedValue[]): number | null {
+export function weightedMedian(items: WeightedValue[]): number | null {
   if (items.length === 0) return null;
   const sorted = [...items]
     .filter((i) => Number.isFinite(i.value) && i.weight > 0)
@@ -159,8 +165,7 @@ function preprocessLogs(logs: MoodLog[], nowMs: number): {
     if (log.timestamp < cutoff || log.timestamp > nowMs + DAY_MS) continue;
     const date = new Date(log.timestamp);
     const weekday = date.getDay() as WeekdayIndex;
-    const ageDays = Math.max(0, (nowMs - log.timestamp) / DAY_MS);
-    const weight = Math.pow(0.5, ageDays / HALF_LIFE_DAYS);
+    const weight = recencyWeight(log.timestamp, nowMs);
     points.push({
       timestamp: log.timestamp,
       dateKey: getLocalDateKey(date),
@@ -358,6 +363,30 @@ function estimateWeekdayWindow(
   };
 }
 
+/**
+ * Pulls a baseline time toward observed times: first the weekday/weekend group median,
+ * then the same-weekday median, each trusted by sample count n / (n + 3).
+ * Shared by mood meal anchors and routine reminders.
+ */
+export function blendWeekdayEstimate(
+  baseMinutes: number,
+  groupVals: WeightedValue[],
+  dowVals: WeightedValue[]
+): number {
+  let est = baseMinutes;
+  const gMed = weightedMedian(groupVals);
+  if (gMed !== null) {
+    const wg = groupVals.length / (groupVals.length + 3);
+    est = wg * gMed + (1 - wg) * est;
+  }
+  const dMed = weightedMedian(dowVals);
+  if (dMed !== null) {
+    const wd = dowVals.length / (dowVals.length + 3);
+    est = wd * dMed + (1 - wd) * est;
+  }
+  return est;
+}
+
 function estimateMealAnchorMinutes(
   weekday: WeekdayIndex,
   mealKey: 'breakfast' | 'lunch' | 'dinner',
@@ -396,17 +425,7 @@ function estimateMealAnchorMinutes(
     }
   }
 
-  let est = baseMinutes;
-  const gMed = weightedMedian(groupVals);
-  if (gMed !== null) {
-    const wg = groupVals.length / (groupVals.length + 3);
-    est = wg * gMed + (1 - wg) * est;
-  }
-  const dMed = weightedMedian(dowVals);
-  if (dMed !== null) {
-    const wd = dowVals.length / (dowVals.length + 3);
-    est = wd * dMed + (1 - wd) * est;
-  }
+  const est = blendWeekdayEstimate(baseMinutes, groupVals, dowVals);
 
   // Clamp meal drift to +-30 min around user's baseline
   const clamped = Math.max(baseMinutes - 30, Math.min(baseMinutes + 30, est));

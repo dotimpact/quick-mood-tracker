@@ -51,7 +51,9 @@ echo "3. Compiling R.java and Kotlin sources..."
   "$MAIN_DIR/java/com/minimal/moodtracker/DailySyncManager.kt" \
   "$MAIN_DIR/java/com/minimal/moodtracker/QuickMoodWidgetProvider.kt" \
   "$MAIN_DIR/java/com/minimal/moodtracker/PhotoMoodWidgetProvider.kt" \
-  "$MAIN_DIR/java/com/minimal/moodtracker/ReminderReceiver.kt"
+  "$MAIN_DIR/java/com/minimal/moodtracker/ReminderReceiver.kt" \
+  "$MAIN_DIR/java/com/minimal/moodtracker/RoutineReminderPlan.kt" \
+  "$MAIN_DIR/java/com/minimal/moodtracker/RoutineReminderReceiver.kt"
 
 echo "4. Converting classes + kotlin-stdlib to DEX with d8..."
 CLASS_FILES=($BUILD_DIR/classes/**/*.class)

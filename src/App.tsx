@@ -28,6 +28,11 @@ import {
 import { startNotificationScheduler, syncNativeNotifications } from './services/notification';
 import { buildWeeklyNotificationPlan } from './services/adaptiveNotification';
 import {
+  buildNativeRoutineReminderState,
+  buildRoutineReminderPlans,
+  syncRoutineRemindersToNative,
+} from './services/routineReminders';
+import {
   clearNativeSyncFolder,
   getNativeSyncStatus,
   getPendingSyncDates,
@@ -60,6 +65,8 @@ export const App: React.FC = () => {
   const [sheetInitialImage, setSheetInitialImage] = useState<string | undefined>(undefined);
   const [editingLog, setEditingLog] = useState<MoodLog | null>(null);
   const [highlightedLogId, setHighlightedLogId] = useState<string | null>(null);
+  const [highlightedRoutineId, setHighlightedRoutineId] = useState<string | null>(null);
+  const [routinesLoaded, setRoutinesLoaded] = useState<boolean>(false);
 
   // Settings Modal state
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
@@ -180,6 +187,7 @@ export const App: React.FC = () => {
       setLogs(loadedLogs);
       setRoutines(loadedRoutines);
       setRoutineLogs(loadedRoutineLogs);
+      setRoutinesLoaded(true);
       void syncRoutineProgressToWidgetStorage(loadedRoutines, loadedRoutineLogs);
 
       const currentStatus = getNativeSyncStatus();
@@ -213,6 +221,7 @@ export const App: React.FC = () => {
       setActiveTab(tabParam);
       if (tabParam === 'routines') {
         setSelectedRoutineDateKey(getCalendarDayKey(new Date()));
+        setHighlightedRoutineId(params.get('routine'));
       }
     }
     const clearQueryParams = () => {
@@ -239,12 +248,14 @@ export const App: React.FC = () => {
         mood?: MoodLevel;
         openSheet?: boolean;
         tab?: AppTab;
+        routineId?: string;
       }>;
       const tab = custom.detail?.tab;
       if (tab === 'routines' || tab === 'timeline' || tab === 'pixels') {
         setActiveTab(tab);
         if (tab === 'routines') {
           setSelectedRoutineDateKey(getCalendarDayKey(new Date()));
+          setHighlightedRoutineId(custom.detail?.routineId ?? null);
         }
       }
       const m = custom.detail?.mood;
@@ -295,6 +306,30 @@ export const App: React.FC = () => {
   useEffect(() => {
     syncNativeNotifications(settings, logs, weeklyNotificationPlan);
   }, [settings, logs, weeklyNotificationPlan]);
+
+  // Hand today's routines, reminder times and completions to the Android alarm scheduler
+  const routineReminderDayKey = getCalendarDayKey(new Date(nowTick));
+  const routineReminderPlans = useMemo(
+    () => buildRoutineReminderPlans(settings.routineReminders, routines, routineLogs, new Date()),
+    [settings.routineReminders, routines, routineLogs, routineReminderDayKey]
+  );
+  useEffect(() => {
+    if (!routinesLoaded) return;
+    syncRoutineRemindersToNative(
+      buildNativeRoutineReminderState(
+        settings.routineReminders,
+        routineReminderPlans,
+        routineLogs,
+        new Date()
+      )
+    );
+  }, [routinesLoaded, settings.routineReminders, routineReminderPlans, routineLogs]);
+
+  useEffect(() => {
+    if (!highlightedRoutineId) return;
+    const timer = window.setTimeout(() => setHighlightedRoutineId(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [highlightedRoutineId]);
 
   // Start notification scheduler (foreground Web fallback + native sync on mount)
   useEffect(() => {
@@ -609,6 +644,7 @@ export const App: React.FC = () => {
             onUpdateRoutine={handleUpdateRoutine}
             onReorderRoutines={handleReorderRoutines}
             onDeleteRoutine={handleDeleteRoutine}
+            highlightedRoutineId={highlightedRoutineId}
             accentColor="#68B088"
           />
         )}
@@ -772,6 +808,7 @@ export const App: React.FC = () => {
         settings={settings}
         logs={logs}
         weeklyPlan={weeklyNotificationPlan}
+        routineReminderPlans={routineReminderPlans}
         onUpdateSettings={handleUpdateSettings}
         onClose={() => setIsSettingsOpen(false)}
         onExportJson={handleExportJson}
