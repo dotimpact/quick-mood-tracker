@@ -5,6 +5,7 @@ import {
   MoodLog,
   NotificationMode,
   NotificationSlot,
+  RoutineReminderPlan,
   WeekdayIndex,
   WeeklyNotificationPlan,
 } from '../types';
@@ -20,6 +21,7 @@ import {
   WEEKDAY_ORDER,
 } from '../services/adaptiveNotification';
 import { NativeSyncStatus } from '../services/dailySync';
+import { ROUTINE_MIN_COMPLETIONS } from '../services/routineReminders';
 import { MinimalIcon } from './MinimalIcon';
 
 export interface SettingsModalProps {
@@ -27,6 +29,7 @@ export interface SettingsModalProps {
   settings: AppSettings;
   logs: MoodLog[];
   weeklyPlan: WeeklyNotificationPlan;
+  routineReminderPlans: RoutineReminderPlan[];
   onUpdateSettings: (next: AppSettings) => void;
   onClose: () => void;
   onExportJson: () => void;
@@ -90,6 +93,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   logs,
   weeklyPlan,
+  routineReminderPlans,
   onUpdateSettings,
   onClose,
   onExportJson,
@@ -108,6 +112,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     () => new Date().getDay() as WeekdayIndex
   );
   const [showAdvancedWindow, setShowAdvancedWindow] = useState<boolean>(false);
+  const [routineWeekday, setRoutineWeekday] = useState<WeekdayIndex>(
+    () => new Date().getDay() as WeekdayIndex
+  );
 
   useEffect(() => {
     if (!isOpen) {
@@ -115,6 +122,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setInferFeedback(null);
     } else {
       setSelectedWeekday(new Date().getDay() as WeekdayIndex);
+      setRoutineWeekday(new Date().getDay() as WeekdayIndex);
     }
   }, [isOpen]);
 
@@ -274,6 +282,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const nudgeEnabled = settings.nudgeEnabled !== false;
   const nudgeIntervalMinutes = settings.nudgeIntervalMinutes || 60;
   const dailySyncEnabled = settings.dailySyncEnabled !== false;
+  const routineReminders = settings.routineReminders;
+  const updateRoutineReminders = (patch: Partial<AppSettings['routineReminders']>) => {
+    onUpdateSettings({
+      ...settings,
+      routineReminders: { ...routineReminders, ...patch },
+    });
+  };
+  const handleToggleRoutineSlot = (slotKey: string) => {
+    const muted = routineReminders.disabledSlotKeys;
+    updateRoutineReminders({
+      disabledSlotKeys: muted.includes(slotKey)
+        ? muted.filter((k) => k !== slotKey)
+        : [...muted, slotKey],
+    });
+  };
   const isSyncReady = syncStatus.supported && syncStatus.configured && syncStatus.hasPermission;
 
   const formatLastSynced = (timestampMs: number): string => {
@@ -948,6 +971,135 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : 'テスト通知を送信'}
               </span>
             </button>
+          </div>
+
+          {/* Routine Reminders (Android) */}
+          <div className="rounded-2xl border border-zinc-900 bg-zinc-900/40 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <MinimalIcon
+                  name={routineReminders.enabled ? 'Bell' : 'BellOff'}
+                  size={18}
+                  strokeWidth={1.85}
+                  className={routineReminders.enabled ? 'text-[#68B088]' : 'text-zinc-500'}
+                />
+                <div className="min-w-0">
+                  <div className="text-sm tracking-wide text-zinc-200">ルーチンの通知</div>
+                  <div className="text-[11px] text-zinc-500 truncate">
+                    完了の記録から曜日ごとに自動調整
+                  </div>
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={routineReminders.enabled}
+                onChange={() => {
+                  if (!routineReminders.enabled) void requestNotificationPermission();
+                  updateRoutineReminders({ enabled: !routineReminders.enabled });
+                }}
+                ariaLabel="Toggle routine reminders"
+              />
+            </div>
+
+            {routineReminders.enabled && routineReminderPlans.length > 0 && (
+              <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-3 space-y-2.5">
+                <div className="grid grid-cols-7 gap-1">
+                  {WEEKDAY_ORDER.map((dow) => {
+                    const active = routineWeekday === dow;
+                    const count = routineReminderPlans.filter(
+                      (p) => p.days[dow].time && p.days[dow].enabled
+                    ).length;
+                    return (
+                      <button
+                        key={dow}
+                        type="button"
+                        onClick={() => setRoutineWeekday(dow)}
+                        className={`relative flex flex-col items-center justify-center rounded-lg border py-1.5 transition-colors ${
+                          active
+                            ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
+                            : 'border-zinc-800/70 bg-zinc-900/60 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <span className="text-[11px] font-medium">{WEEKDAY_LABELS[dow]}</span>
+                        <span className="font-mono text-[9px] text-zinc-500">{count}</span>
+                        {todayWeekday === dow && (
+                          <span className="absolute top-1 right-1 h-1 w-1 rounded-full bg-emerald-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-1.5">
+                  {routineReminderPlans.map((plan) => {
+                    const slot = plan.days[routineWeekday];
+                    return (
+                      <div key={plan.routineId} className="flex items-center gap-2 min-h-[30px]">
+                        <MinimalIcon name={plan.icon} size={15} className="text-zinc-500 shrink-0" />
+                        <span className="flex-1 min-w-0 truncate text-xs text-zinc-300">
+                          {plan.title}
+                        </span>
+                        {slot.time ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRoutineSlot(slot.key)}
+                            title="タップでこの曜日の通知をON/OFF"
+                            className={`rounded-lg px-2 py-1 font-mono text-xs transition-all active:scale-95 ${
+                              slot.enabled
+                                ? 'border border-emerald-500/40 bg-emerald-500/12 text-emerald-200'
+                                : 'border border-zinc-800/60 bg-zinc-950/40 text-zinc-600 line-through'
+                            }`}
+                          >
+                            {slot.time}
+                          </button>
+                        ) : (
+                          <span className="rounded-lg border border-dashed border-zinc-700 px-2 py-1 text-[10px] text-zinc-500">
+                            学習中 {Math.min(plan.samples, ROUTINE_MIN_COMPLETIONS)}/{ROUTINE_MIN_COMPLETIONS}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[10px] text-zinc-500">
+                  <span>直近の完了時刻から学習（{ROUTINE_MIN_COMPLETIONS}回完了で開始）</span>
+                  <span>タップで個別ON/OFF</span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 pt-1 border-t border-zinc-800/60">
+              <div className="min-w-0 pt-2">
+                <div className="text-sm tracking-wide text-zinc-200">夜のまとめ通知</div>
+                <div className="text-[11px] text-zinc-500 truncate">
+                  未完了のルーチンをまとめて通知
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={routineReminders.summaryEnabled}
+                onChange={() => {
+                  if (!routineReminders.summaryEnabled) void requestNotificationPermission();
+                  updateRoutineReminders({ summaryEnabled: !routineReminders.summaryEnabled });
+                }}
+                ariaLabel="Toggle evening routine summary"
+              />
+            </div>
+
+            {routineReminders.summaryEnabled && (
+              <label className="flex items-center justify-between rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3 py-2">
+                <span className="text-xs text-zinc-400">まとめ通知の時刻</span>
+                <input
+                  type="time"
+                  value={routineReminders.summaryTime}
+                  onChange={(e) => {
+                    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(e.target.value)) {
+                      updateRoutineReminders({ summaryTime: e.target.value });
+                    }
+                  }}
+                  className="w-[68px] bg-transparent font-mono text-xs text-[#68B088] [color-scheme:dark] focus:outline-none text-right"
+                />
+              </label>
+            )}
           </div>
 
           {/* Post Interval Gentle Nudge (Widget & Add Button Color) */}

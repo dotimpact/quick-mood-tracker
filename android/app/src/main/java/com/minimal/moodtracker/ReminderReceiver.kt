@@ -39,8 +39,10 @@ class ReminderReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
-            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            ACTION_EXACT_ALARM_PERMISSION_CHANGED -> {
                 scheduleAllReminders(context)
+                RoutineReminders.schedule(context)
                 PhotoMoodWidgetProvider.updateAllWidgets(context)
             }
         }
@@ -48,6 +50,8 @@ class ReminderReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_TRIGGER_REMINDER = "com.minimal.moodtracker.ACTION_TRIGGER_REMINDER"
+        private const val ACTION_EXACT_ALARM_PERMISSION_CHANGED =
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
         private const val EXTRA_SLOT_TIME = "com.minimal.moodtracker.EXTRA_SLOT_TIME"
         private const val EXTRA_SLOT_KIND = "com.minimal.moodtracker.EXTRA_SLOT_KIND"
         private const val EXTRA_SLOT_LABEL = "com.minimal.moodtracker.EXTRA_SLOT_LABEL"
@@ -235,7 +239,7 @@ class ReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        private fun setExactOrFallbackAlarm(
+        fun setExactOrFallbackAlarm(
             alarmManager: AlarmManager,
             triggerAtMillis: Long,
             pendingIntent: PendingIntent
