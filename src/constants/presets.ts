@@ -73,6 +73,8 @@ export const SENSATION_PRESETS: IconPreset[] = [
   { id: 'headache', icon: 'Headache', hint: '頭痛' },
   { id: 'stomachache', icon: 'Stomachache', hint: '腹痛' },
   { id: 'relaxed', icon: 'TablerArmchair', hint: '一息' },
+  { id: 'goodthing', icon: 'TablerThumbUp', hint: 'いいこと' },
+  { id: 'badthing', icon: 'TablerThumbDown', hint: '悪いこと' },
 ];
 
 export const ACTIVITY_PRESETS: IconPreset[] = [
@@ -95,6 +97,7 @@ export const ACTIVITY_PRESETS: IconPreset[] = [
   { id: 'social', icon: 'Users', hint: '人と一緒' },
   { id: 'pet', icon: 'PawPrint', hint: 'ペット・動物' },
   { id: 'event', icon: 'Ticket', hint: 'イベント' },
+  { id: 'gallery', icon: 'TablerPhoto', hint: '鑑賞' },
   { id: 'exercise', icon: 'Dumbbell', hint: '運動' },
   { id: 'walk', icon: 'Footprints', hint: '散歩' },
   { id: 'outdoor', icon: 'TentTree', hint: '野外活動' },
