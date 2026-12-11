@@ -12,7 +12,7 @@ export const MOOD_PRESETS: Record<MoodLevel, MoodPreset> = {
     bgSoft: 'rgba(229, 169, 60, 0.16)',
     borderColor: 'rgba(229, 169, 60, 0.45)',
     glowShadow: 'none',
-    hint: '最高',
+    hint: 'いいことあった',
   },
   4: {
     level: 4,
@@ -21,7 +21,7 @@ export const MOOD_PRESETS: Record<MoodLevel, MoodPreset> = {
     bgSoft: 'rgba(104, 176, 136, 0.16)',
     borderColor: 'rgba(104, 176, 136, 0.45)',
     glowShadow: 'none',
-    hint: '良い',
+    hint: 'ちょっといい',
   },
   3: {
     level: 3,
@@ -30,7 +30,7 @@ export const MOOD_PRESETS: Record<MoodLevel, MoodPreset> = {
     bgSoft: 'rgba(114, 155, 190, 0.16)',
     borderColor: 'rgba(114, 155, 190, 0.45)',
     glowShadow: 'none',
-    hint: '普通',
+    hint: 'いつもどおり',
   },
   2: {
     level: 2,
@@ -39,7 +39,7 @@ export const MOOD_PRESETS: Record<MoodLevel, MoodPreset> = {
     bgSoft: 'rgba(142, 125, 190, 0.16)',
     borderColor: 'rgba(142, 125, 190, 0.45)',
     glowShadow: 'none',
-    hint: '微妙',
+    hint: 'ちょっとイマイチ',
   },
   1: {
     level: 1,
@@ -48,7 +48,7 @@ export const MOOD_PRESETS: Record<MoodLevel, MoodPreset> = {
     bgSoft: 'rgba(201, 112, 118, 0.16)',
     borderColor: 'rgba(201, 112, 118, 0.45)',
     glowShadow: 'none',
-    hint: '不調',
+    hint: '悪いことあった',
   },
 };
 
