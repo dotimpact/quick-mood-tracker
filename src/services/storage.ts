@@ -54,8 +54,7 @@ export function getDayBounds(dateKey: string): { startMs: number; endMs: number 
   return { startMs: start.getTime(), endMs: end.getTime() };
 }
 
-export function isRoutineActiveOnDate(routine: RoutineItem, dateKey: string): boolean {
-  const { endMs } = getDayBounds(dateKey);
+export function isRoutineActiveAtEndMs(routine: RoutineItem, endMs: number): boolean {
   const createdOk = routine.createdAt === undefined || routine.createdAt <= endMs;
   let archivedOk: boolean;
   if (routine.archivedAt !== undefined) {
@@ -68,22 +67,29 @@ export function isRoutineActiveOnDate(routine: RoutineItem, dateKey: string): bo
   return createdOk && archivedOk;
 }
 
-export function getRoutineDayProgress(
+export function isRoutineActiveOnDate(routine: RoutineItem, dateKey: string): boolean {
+  return isRoutineActiveAtEndMs(routine, getDayBounds(dateKey).endMs);
+}
+
+export function getRoutineDayProgressFromDayLogs(
   dateKey: string,
   routines: RoutineItem[],
-  routineLogs: RoutineDayLog[]
+  dayRoutineLogs: readonly RoutineDayLog[],
+  routineIdSet?: ReadonlySet<string>,
+  endMs?: number
 ): { completed: number; total: number } {
-  const routineById = new Map(routines.map((r) => [r.id, r]));
+  const validRoutineIds = routineIdSet ?? new Set(routines.map((r) => r.id));
   const completedIds = new Set<string>();
-  for (const entry of routineLogs) {
-    if (entry.dateKey === dateKey && entry.completed && routineById.has(entry.routineId)) {
+  for (const entry of dayRoutineLogs) {
+    if (entry.dateKey === dateKey && entry.completed && validRoutineIds.has(entry.routineId)) {
       completedIds.add(entry.routineId);
     }
   }
 
+  const resolvedEndMs = endMs ?? getDayBounds(dateKey).endMs;
   const denominatorIds = new Set<string>();
   for (const routine of routines) {
-    if (isRoutineActiveOnDate(routine, dateKey)) {
+    if (isRoutineActiveAtEndMs(routine, resolvedEndMs)) {
       denominatorIds.add(routine.id);
     }
   }
@@ -93,6 +99,14 @@ export function getRoutineDayProgress(
     completed: Math.min(denominatorIds.size, completedIds.size),
     total: denominatorIds.size,
   };
+}
+
+export function getRoutineDayProgress(
+  dateKey: string,
+  routines: RoutineItem[],
+  routineLogs: RoutineDayLog[]
+): { completed: number; total: number } {
+  return getRoutineDayProgressFromDayLogs(dateKey, routines, routineLogs);
 }
 
 export function getRoutineEventTime(log: RoutineDayLog): number | null {
