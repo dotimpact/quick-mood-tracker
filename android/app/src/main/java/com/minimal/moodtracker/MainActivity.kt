@@ -17,10 +17,13 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -45,6 +48,8 @@ class MainActivity : Activity() {
     private var pendingCameraPhotoDataUrl: String? = null
     private var pendingCameraFromWidget: Boolean = false
     private var isWidgetCameraCapture: Boolean = false
+    private var backInvokedCallback: Any? = null
+    private var isBackCallbackRegistered: Boolean = false
 
     private data class QuickEntryRequest(
         val mood: Int?,
@@ -57,8 +62,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        window?.statusBarColor = Color.parseColor("#111214")
-        window?.navigationBarColor = Color.parseColor("#111214")
 
         ReminderReceiver.createNotificationChannel(this)
         if (ReminderReceiver.isRemindersEnabledInPrefs(this) || RoutineReminders.isEnabledInPrefs(this)) {
@@ -74,18 +77,19 @@ class MainActivity : Activity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                databaseEnabled = true
                 allowFileAccess = true
-                @Suppress("DEPRECATION")
-                allowFileAccessFromFileURLs = true
-                @Suppress("DEPRECATION")
-                allowUniversalAccessFromFileURLs = true
                 mediaPlaybackRequiresUserGesture = false
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
             webViewClient = object : WebViewClient() {
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    updateBackInvokedCallback(view?.canGoBack() == true)
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    updateBackInvokedCallback(view?.canGoBack() == true)
                     isPageLoaded = true
                     pendingCameraPhotoDataUrl?.let { dataUrl ->
                         val fromWidget = pendingCameraFromWidget
@@ -217,8 +221,7 @@ class MainActivity : Activity() {
             isWidgetCameraCapture = false
             if (resultCode == RESULT_OK) {
                 val captureFile = File(cacheDir, "camera_capture.jpg")
-                @Suppress("DEPRECATION")
-                val fallbackBitmap = data?.extras?.get("data") as? Bitmap
+                val fallbackBitmap = extractFallbackBitmap(data)
                 Thread {
                     val dataUrl = processCapturedPhoto(captureFile, fallbackBitmap)
                     if (dataUrl != null) {
@@ -245,13 +248,53 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        val wv = webView
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack()
+    override fun onDestroy() {
+        updateBackInvokedCallback(false)
+        backInvokedCallback = null
+        super.onDestroy()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+            keyCode == KeyEvent.KEYCODE_BACK &&
+            webView?.canGoBack() == true
+        ) {
+            webView?.goBack()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun updateBackInvokedCallback(canGoBack: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val callback = (backInvokedCallback as? OnBackInvokedCallback) ?: OnBackInvokedCallback {
+            val wv = webView
+            if (wv != null && wv.canGoBack()) {
+                wv.goBack()
+            }
+            updateBackInvokedCallback(wv?.canGoBack() == true)
+        }.also {
+            backInvokedCallback = it
+        }
+        if (canGoBack && !isBackCallbackRegistered) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback
+            )
+            isBackCallbackRegistered = true
+        } else if (!canGoBack && isBackCallbackRegistered) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+            isBackCallbackRegistered = false
+        }
+    }
+
+    private fun extractFallbackBitmap(data: Intent?): Bitmap? {
+        if (data == null) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            data.getParcelableExtra("data", Bitmap::class.java)
         } else {
-            super.onBackPressed()
+            @Suppress("DEPRECATION")
+            data.getParcelableExtra("data")
         }
     }
 
