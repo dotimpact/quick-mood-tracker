@@ -389,12 +389,12 @@ export const App: React.FC = () => {
     void syncDatesIfEnabled(affectedDates, refreshed, routines, routineLogs);
   };
 
-  const handleEditLog = (log: MoodLog) => {
+  const handleEditLog = useCallback((log: MoodLog) => {
     setEditingLog(log);
     setSheetInitialImage(undefined);
     setSheetInitialMood(log.mood);
     setIsSheetOpen(true);
-  };
+  }, []);
 
   const handleDeleteLog = async (id: string) => {
     const deletedLog = logs.find((l) => l.id === id);
@@ -525,10 +525,10 @@ export const App: React.FC = () => {
     );
   };
 
-  const handleOpenRoutineDate = (dateKey: string) => {
+  const handleOpenRoutineDate = useCallback((dateKey: string) => {
     setSelectedRoutineDateKey(dateKey);
     setActiveTab('routines');
-  };
+  }, []);
 
   const handleUpdateSettings = (next: AppSettings) => {
     const turnedSyncOn = !settings.dailySyncEnabled && next.dailySyncEnabled;

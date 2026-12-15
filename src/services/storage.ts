@@ -71,6 +71,61 @@ export function isRoutineActiveOnDate(routine: RoutineItem, dateKey: string): bo
   return isRoutineActiveAtEndMs(routine, getDayBounds(dateKey).endMs);
 }
 
+export interface RoutineProgressIndex {
+  getDayProgress(dateKey: string): { completed: number; total: number };
+}
+
+export function createRoutineProgressIndex(
+  routines: RoutineItem[],
+  routineLogs: RoutineDayLog[]
+): RoutineProgressIndex {
+  const routineById = new Map<string, RoutineItem>();
+  for (const routine of routines) {
+    routineById.set(routine.id, routine);
+  }
+
+  const completedByDate = new Map<string, Set<string>>();
+  for (const entry of routineLogs) {
+    if (!entry.completed || !routineById.has(entry.routineId)) continue;
+    let completedIds = completedByDate.get(entry.dateKey);
+    if (!completedIds) {
+      completedIds = new Set<string>();
+      completedByDate.set(entry.dateKey, completedIds);
+    }
+    completedIds.add(entry.routineId);
+  }
+
+  const progressCache = new Map<string, { completed: number; total: number }>();
+
+  return {
+    getDayProgress(dateKey: string): { completed: number; total: number } {
+      const cached = progressCache.get(dateKey);
+      if (cached) return cached;
+
+      const { endMs } = getDayBounds(dateKey);
+      const completedIds = completedByDate.get(dateKey);
+      const denominatorIds = new Set<string>();
+
+      for (const routine of routines) {
+        if (isRoutineActiveAtEndMs(routine, endMs)) {
+          denominatorIds.add(routine.id);
+        }
+      }
+      if (completedIds) {
+        completedIds.forEach((id) => denominatorIds.add(id));
+      }
+
+      const completedCount = completedIds ? completedIds.size : 0;
+      const result = {
+        completed: Math.min(denominatorIds.size, completedCount),
+        total: denominatorIds.size,
+      };
+      progressCache.set(dateKey, result);
+      return result;
+    },
+  };
+}
+
 export function getRoutineDayProgressFromDayLogs(
   dateKey: string,
   routines: RoutineItem[],
