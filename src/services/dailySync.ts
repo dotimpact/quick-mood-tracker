@@ -7,8 +7,9 @@ import {
 } from '../constants/presets';
 import {
   getCalendarDayKey,
-  getRoutineDayProgress,
-  isRoutineActiveOnDate,
+  getDayBounds,
+  getRoutineDayProgressFromDayLogs,
+  isRoutineActiveAtEndMs,
 } from './storage';
 
 export interface NativeSyncStatus {
@@ -216,15 +217,116 @@ export function collectActiveDateKeys(
   return Array.from(dateSet).sort((a, b) => b.localeCompare(a));
 }
 
+interface DailySyncHistoryIndex {
+  logsByDate: Map<string, MoodLog[]>;
+  routineLogsByDate: Map<string, RoutineDayLog[]>;
+  activeDates: string[];
+}
+
+interface PreGroupedDaySlice {
+  dayLogs: readonly MoodLog[];
+  dayRoutineLogs: readonly RoutineDayLog[];
+  routineIdSet?: ReadonlySet<string>;
+  sortedRoutines?: readonly RoutineItem[];
+  timezone?: string;
+}
+
+const EMPTY_MOOD_LOGS: readonly MoodLog[] = [];
+const EMPTY_ROUTINE_LOGS: readonly RoutineDayLog[] = [];
+
+function buildDailySyncHistoryIndex(
+  logs: MoodLog[],
+  routineLogs: RoutineDayLog[]
+): DailySyncHistoryIndex {
+  const logsByDate = new Map<string, MoodLog[]>();
+  const routineLogsByDate = new Map<string, RoutineDayLog[]>();
+  const activeDateSet = new Set<string>();
+
+  for (const log of logs) {
+    const key = getCalendarDayKey(new Date(log.timestamp));
+    let bucket = logsByDate.get(key);
+    if (!bucket) {
+      bucket = [];
+      logsByDate.set(key, bucket);
+    }
+    bucket.push(log);
+    if (DATE_KEY_REGEX.test(key)) {
+      activeDateSet.add(key);
+    }
+  }
+
+  for (const entry of routineLogs) {
+    const key = entry.dateKey;
+    let bucket = routineLogsByDate.get(key);
+    if (!bucket) {
+      bucket = [];
+      routineLogsByDate.set(key, bucket);
+    }
+    bucket.push(entry);
+    if (
+      DATE_KEY_REGEX.test(key) &&
+      (entry.completed || Boolean(entry.comment && entry.comment.trim().length > 0))
+    ) {
+      activeDateSet.add(key);
+    }
+  }
+
+  const activeDates = Array.from(activeDateSet).sort((a, b) => b.localeCompare(a));
+
+  return { logsByDate, routineLogsByDate, activeDates };
+}
+
+function buildDailyDateStats(
+  dateKey: string,
+  dayLogs: readonly MoodLog[],
+  routines: RoutineItem[],
+  dayRoutineLogs: readonly RoutineDayLog[],
+  routineIdSet?: ReadonlySet<string>
+): DailyDateStats {
+  let moodSum = 0;
+  let minMood: MoodLevel | null = null;
+  let maxMood: MoodLevel | null = null;
+  let imageCount = 0;
+
+  for (const log of dayLogs) {
+    moodSum += log.mood;
+    if (minMood === null || log.mood < minMood) minMood = log.mood;
+    if (maxMood === null || log.mood > maxMood) maxMood = log.mood;
+    if (log.imageDataUrl && parseImageDataUrlMeta(log.imageDataUrl) !== null) {
+      imageCount += 1;
+    }
+  }
+
+  const entryCount = dayLogs.length;
+  const avgMood = entryCount > 0 ? Math.round((moodSum / entryCount) * 100) / 100 : null;
+  const { completed: routinesCompleted, total: routinesTotal } =
+    getRoutineDayProgressFromDayLogs(dateKey, routines, dayRoutineLogs, routineIdSet);
+
+  return {
+    date: dateKey,
+    file: `daily/${dateKey}.json`,
+    entryCount,
+    avgMood,
+    minMood,
+    maxMood,
+    imageCount,
+    routinesCompleted,
+    routinesTotal,
+  };
+}
+
 function buildDailyExportSnapshot(
   dateKey: string,
   allLogs: MoodLog[],
   routines: RoutineItem[],
-  routineLogs: RoutineDayLog[]
+  routineLogs: RoutineDayLog[],
+  preGrouped?: PreGroupedDaySlice
 ) {
-  const dayLogs = allLogs
-    .filter((log) => getCalendarDayKey(new Date(log.timestamp)) === dateKey)
-    .sort((a, b) => a.timestamp - b.timestamp);
+  const dayLogs = preGrouped
+    ? [...preGrouped.dayLogs].sort((a, b) => a.timestamp - b.timestamp)
+    : allLogs
+        .filter((log) => getCalendarDayKey(new Date(log.timestamp)) === dateKey)
+        .sort((a, b) => a.timestamp - b.timestamp);
 
   const usedImageNames = new Set<string>();
   const images: DailyExportImage[] = [];
@@ -302,16 +404,19 @@ function buildDailyExportSnapshot(
     };
   });
 
+  const dayRoutineLogs =
+    preGrouped?.dayRoutineLogs ?? routineLogs.filter((entry) => entry.dateKey === dateKey);
   const dayRoutineLogMap = new Map<string, RoutineDayLog>();
-  for (const entry of routineLogs) {
-    if (entry.dateKey === dateKey) {
-      dayRoutineLogMap.set(entry.routineId, entry);
-    }
+  for (const entry of dayRoutineLogs) {
+    dayRoutineLogMap.set(entry.routineId, entry);
   }
 
-  const exportedRoutines = [...routines]
-    .filter((r) => isRoutineActiveOnDate(r, dateKey) || dayRoutineLogMap.has(r.id))
-    .sort((a, b) => a.order - b.order)
+  const { endMs } = getDayBounds(dateKey);
+  const orderedRoutines =
+    preGrouped?.sortedRoutines ?? [...routines].sort((a, b) => a.order - b.order);
+
+  const exportedRoutines = orderedRoutines
+    .filter((r) => isRoutineActiveAtEndMs(r, endMs) || dayRoutineLogMap.has(r.id))
     .map((r) => {
       const dayLog = dayRoutineLogMap.get(r.id);
       const completed = Boolean(dayLog?.completed);
@@ -337,11 +442,14 @@ function buildDailyExportSnapshot(
 
   const entryCount = dayLogs.length;
   const avgMood = entryCount > 0 ? Math.round((moodSum / entryCount) * 100) / 100 : null;
-  const { completed: routinesCompleted, total: routinesTotal } = getRoutineDayProgress(
-    dateKey,
-    routines,
-    routineLogs
-  );
+  const { completed: routinesCompleted, total: routinesTotal } =
+    getRoutineDayProgressFromDayLogs(
+      dateKey,
+      routines,
+      dayRoutineLogs,
+      preGrouped?.routineIdSet,
+      endMs
+    );
 
   const summary = {
     entryCount,
@@ -369,7 +477,7 @@ function buildDailyExportSnapshot(
   const payload = {
     schemaVersion: 1,
     date: dateKey,
-    timezone: getLocalTimeZone(),
+    timezone: preGrouped?.timezone ?? getLocalTimeZone(),
     updatedAt: formatLocalIsoTimestamp(Date.now()),
     summary,
     moodLogs: serializedMoodLogs,
@@ -379,17 +487,19 @@ function buildDailyExportSnapshot(
   return { payload, images, stats };
 }
 
-export function buildDailyExportPayload(
+function buildDailyExportPayloadFromSlice(
   dateKey: string,
   allLogs: MoodLog[],
   routines: RoutineItem[],
-  routineLogs: RoutineDayLog[]
+  routineLogs: RoutineDayLog[],
+  preGrouped?: PreGroupedDaySlice
 ): { dailyJson: string; images: DailyExportImage[]; stats: DailyDateStats } {
   const { payload, images, stats } = buildDailyExportSnapshot(
     dateKey,
     allLogs,
     routines,
-    routineLogs
+    routineLogs,
+    preGrouped
   );
   return {
     dailyJson: JSON.stringify(payload, null, 2),
@@ -398,35 +508,62 @@ export function buildDailyExportPayload(
   };
 }
 
+export function buildDailyExportPayload(
+  dateKey: string,
+  allLogs: MoodLog[],
+  routines: RoutineItem[],
+  routineLogs: RoutineDayLog[]
+): { dailyJson: string; images: DailyExportImage[]; stats: DailyDateStats } {
+  return buildDailyExportPayloadFromSlice(dateKey, allLogs, routines, routineLogs);
+}
+
+function buildSyncIndexPayloadFromIndex(
+  totalMoodLogs: number,
+  routines: RoutineItem[],
+  historyIndex: DailySyncHistoryIndex,
+  routineIdSet?: ReadonlySet<string>,
+  sortedRoutines?: readonly RoutineItem[],
+  timezone?: string
+): string {
+  const validRoutineIds = routineIdSet ?? new Set(routines.map((r) => r.id));
+  const dates: DailyDateStats[] = historyIndex.activeDates.map((dateKey) =>
+    buildDailyDateStats(
+      dateKey,
+      historyIndex.logsByDate.get(dateKey) ?? EMPTY_MOOD_LOGS,
+      routines,
+      historyIndex.routineLogsByDate.get(dateKey) ?? EMPTY_ROUTINE_LOGS,
+      validRoutineIds
+    )
+  );
+
+  const orderedRoutines = sortedRoutines ?? [...routines].sort((a, b) => a.order - b.order);
+
+  const indexPayload = {
+    schemaVersion: 1,
+    app: 'quick-mood-tracker',
+    timezone: timezone ?? getLocalTimeZone(),
+    updatedAt: formatLocalIsoTimestamp(Date.now()),
+    latestDate: dates.length > 0 ? dates[0].date : null,
+    totalMoodLogs,
+    totalDays: dates.length,
+    dates,
+    routines: orderedRoutines.map((r) => ({
+      id: r.id,
+      title: r.title,
+      archived: Boolean(r.archived),
+    })),
+  };
+
+  return JSON.stringify(indexPayload, null, 2);
+}
+
 export function buildSyncIndexPayload(
   allLogs: MoodLog[],
   routines: RoutineItem[],
   routineLogs: RoutineDayLog[]
 ): string {
-  const activeDates = collectActiveDateKeys(allLogs, routineLogs);
-  const dates: DailyDateStats[] = activeDates.map(
-    (dateKey) => buildDailyExportSnapshot(dateKey, allLogs, routines, routineLogs).stats
-  );
-
-  const indexPayload = {
-    schemaVersion: 1,
-    app: 'quick-mood-tracker',
-    timezone: getLocalTimeZone(),
-    updatedAt: formatLocalIsoTimestamp(Date.now()),
-    latestDate: dates.length > 0 ? dates[0].date : null,
-    totalMoodLogs: allLogs.length,
-    totalDays: dates.length,
-    dates,
-    routines: [...routines]
-      .sort((a, b) => a.order - b.order)
-      .map((r) => ({
-        id: r.id,
-        title: r.title,
-        archived: Boolean(r.archived),
-      })),
-  };
-
-  return JSON.stringify(indexPayload, null, 2);
+  const historyIndex = buildDailySyncHistoryIndex(allLogs, routineLogs);
+  return buildSyncIndexPayloadFromIndex(allLogs.length, routines, historyIndex);
 }
 
 export function getPendingSyncDates(): string[] {
@@ -607,7 +744,8 @@ async function runDateBatchSync(
   logs: MoodLog[],
   routines: RoutineItem[],
   routineLogs: RoutineDayLog[],
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  precomputedHistoryIndex?: DailySyncHistoryIndex
 ): Promise<DailySyncSummary> {
   const bridge = getBridge();
   const status = getNativeSyncStatus();
@@ -642,10 +780,27 @@ async function runDateBatchSync(
   let lastError: string | undefined;
   let latestStatus = status;
 
+  const historyIndex = precomputedHistoryIndex ?? buildDailySyncHistoryIndex(logs, routineLogs);
+  const routineIdSet = new Set(routines.map((r) => r.id));
+  const sortedRoutines = [...routines].sort((a, b) => a.order - b.order);
+  const timezone = getLocalTimeZone();
+
   const total = targetDates.length;
   for (let i = 0; i < total; i++) {
     const dateKey = targetDates[i];
-    const { dailyJson, images } = buildDailyExportPayload(dateKey, logs, routines, routineLogs);
+    const { dailyJson, images } = buildDailyExportPayloadFromSlice(
+      dateKey,
+      logs,
+      routines,
+      routineLogs,
+      {
+        dayLogs: historyIndex.logsByDate.get(dateKey) ?? EMPTY_MOOD_LOGS,
+        dayRoutineLogs: historyIndex.routineLogsByDate.get(dateKey) ?? EMPTY_ROUTINE_LOGS,
+        routineIdSet,
+        sortedRoutines,
+        timezone,
+      }
+    );
     const requestId = createRequestId(`day-${dateKey}`);
     const result = await waitForNativeSyncResult(requestId, () =>
       Boolean(
@@ -678,7 +833,14 @@ async function runDateBatchSync(
   }
 
   if (syncedDates.length > 0 || total === 0) {
-    const indexJson = buildSyncIndexPayload(logs, routines, routineLogs);
+    const indexJson = buildSyncIndexPayloadFromIndex(
+      logs.length,
+      routines,
+      historyIndex,
+      routineIdSet,
+      sortedRoutines,
+      timezone
+    );
     const indexReqId = createRequestId('index');
     const indexResult = await waitForNativeSyncResult(indexReqId, () =>
       Boolean(bridge.writeSyncIndexToFolder?.(indexReqId, indexJson))
@@ -733,14 +895,14 @@ export function syncAllDays(
   onProgress?: (done: number, total: number) => void
 ): Promise<DailySyncSummary> {
   return enqueueSyncOperation(async () => {
-    const activeDates = collectActiveDateKeys(logs, routineLogs);
+    const historyIndex = buildDailySyncHistoryIndex(logs, routineLogs);
     const pendingDates = getPendingSyncDates();
-    const combined = Array.from(new Set([...activeDates, ...pendingDates])).sort((a, b) =>
-      b.localeCompare(a)
+    const combined = Array.from(new Set([...historyIndex.activeDates, ...pendingDates])).sort(
+      (a, b) => b.localeCompare(a)
     );
     const targetDates =
       combined.length > 0 ? combined : [getCalendarDayKey(new Date())];
 
-    return runDateBatchSync(targetDates, logs, routines, routineLogs, onProgress);
+    return runDateBatchSync(targetDates, logs, routines, routineLogs, onProgress, historyIndex);
   });
 }

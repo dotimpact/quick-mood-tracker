@@ -54,7 +54,7 @@ export function getDayBounds(dateKey: string): { startMs: number; endMs: number 
   return { startMs: start.getTime(), endMs: end.getTime() };
 }
 
-function isRoutineActiveAtEndMs(routine: RoutineItem, endMs: number): boolean {
+export function isRoutineActiveAtEndMs(routine: RoutineItem, endMs: number): boolean {
   const createdOk = routine.createdAt === undefined || routine.createdAt <= endMs;
   let archivedOk: boolean;
   if (routine.archivedAt !== undefined) {
@@ -68,8 +68,7 @@ function isRoutineActiveAtEndMs(routine: RoutineItem, endMs: number): boolean {
 }
 
 export function isRoutineActiveOnDate(routine: RoutineItem, dateKey: string): boolean {
-  const { endMs } = getDayBounds(dateKey);
-  return isRoutineActiveAtEndMs(routine, endMs);
+  return isRoutineActiveAtEndMs(routine, getDayBounds(dateKey).endMs);
 }
 
 export interface RoutineProgressIndex {
@@ -127,23 +126,25 @@ export function createRoutineProgressIndex(
   };
 }
 
-export function getRoutineDayProgress(
+export function getRoutineDayProgressFromDayLogs(
   dateKey: string,
   routines: RoutineItem[],
-  routineLogs: RoutineDayLog[]
+  dayRoutineLogs: readonly RoutineDayLog[],
+  routineIdSet?: ReadonlySet<string>,
+  endMs?: number
 ): { completed: number; total: number } {
-  const routineById = new Map(routines.map((r) => [r.id, r]));
+  const validRoutineIds = routineIdSet ?? new Set(routines.map((r) => r.id));
   const completedIds = new Set<string>();
-  for (const entry of routineLogs) {
-    if (entry.dateKey === dateKey && entry.completed && routineById.has(entry.routineId)) {
+  for (const entry of dayRoutineLogs) {
+    if (entry.dateKey === dateKey && entry.completed && validRoutineIds.has(entry.routineId)) {
       completedIds.add(entry.routineId);
     }
   }
 
-  const { endMs } = getDayBounds(dateKey);
+  const resolvedEndMs = endMs ?? getDayBounds(dateKey).endMs;
   const denominatorIds = new Set<string>();
   for (const routine of routines) {
-    if (isRoutineActiveAtEndMs(routine, endMs)) {
+    if (isRoutineActiveAtEndMs(routine, resolvedEndMs)) {
       denominatorIds.add(routine.id);
     }
   }
@@ -153,6 +154,14 @@ export function getRoutineDayProgress(
     completed: Math.min(denominatorIds.size, completedIds.size),
     total: denominatorIds.size,
   };
+}
+
+export function getRoutineDayProgress(
+  dateKey: string,
+  routines: RoutineItem[],
+  routineLogs: RoutineDayLog[]
+): { completed: number; total: number } {
+  return getRoutineDayProgressFromDayLogs(dateKey, routines, routineLogs);
 }
 
 export function getRoutineEventTime(log: RoutineDayLog): number | null {
@@ -370,8 +379,15 @@ export function syncNudgeSettingsToWidgetStorage(settings: AppSettings): void {
   }
 }
 
+let dbPromise: Promise<IDBDatabase> | null = null;
+
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('IndexedDB is not available'));
+  }
+
+  const promise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -387,9 +403,36 @@ function openDB(): Promise<IDBDatabase> {
         routineLogStore.createIndex('dateKey', 'dateKey', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        if (dbPromise === promise) {
+          dbPromise = null;
+        }
+      };
+      db.onversionchange = () => {
+        db.close();
+        if (dbPromise === promise) {
+          dbPromise = null;
+        }
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      if (dbPromise === promise) {
+        dbPromise = null;
+      }
+      reject(req.error);
+    };
+  }).catch((err) => {
+    if (dbPromise === promise) {
+      dbPromise = null;
+    }
+    throw err;
   });
+
+  dbPromise = promise;
+  return promise;
 }
 
 export async function getAllLogs(): Promise<MoodLog[]> {
@@ -683,11 +726,108 @@ function parseCsvLine(line: string): string[] {
   return result;
 }
 
+async function upsertLogsBatch(logs: MoodLog[]): Promise<MoodLog[] | undefined> {
+  if (logs.length === 0) return undefined;
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_LOGS, 'readwrite');
+      const store = tx.objectStore(STORE_LOGS);
+      for (const log of logs) {
+        store.put(log);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
+    });
+    return undefined;
+  } catch {
+    const raw = localStorage.getItem('fallback_mood_logs');
+    const existing: MoodLog[] = raw ? JSON.parse(raw) : [];
+    const mergedById = new Map<string, MoodLog>();
+    for (const item of existing) {
+      mergedById.set(item.id, item);
+    }
+    for (const item of logs) {
+      mergedById.set(item.id, item);
+    }
+    const updated = Array.from(mergedById.values()).sort((a, b) => b.timestamp - a.timestamp);
+    localStorage.setItem('fallback_mood_logs', JSON.stringify(updated));
+    return updated;
+  }
+}
+
+async function upsertRoutinesBatch(routines: RoutineItem[]): Promise<RoutineItem[] | undefined> {
+  if (routines.length === 0) return undefined;
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_ROUTINES, 'readwrite');
+      const store = tx.objectStore(STORE_ROUTINES);
+      for (const item of routines) {
+        store.put(item);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
+    });
+    return undefined;
+  } catch {
+    const raw = localStorage.getItem('fallback_routines');
+    const existing: RoutineItem[] = raw ? JSON.parse(raw) : [];
+    const mergedById = new Map<string, RoutineItem>();
+    for (const item of existing) {
+      mergedById.set(item.id, item);
+    }
+    for (const item of routines) {
+      mergedById.set(item.id, item);
+    }
+    const updated = Array.from(mergedById.values()).sort((a, b) => a.order - b.order);
+    localStorage.setItem('fallback_routines', JSON.stringify(updated));
+    return updated;
+  }
+}
+
+async function upsertRoutineLogsBatch(
+  entries: RoutineDayLog[]
+): Promise<RoutineDayLog[] | undefined> {
+  if (entries.length === 0) return undefined;
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_ROUTINE_LOGS, 'readwrite');
+      const store = tx.objectStore(STORE_ROUTINE_LOGS);
+      for (const entry of entries) {
+        store.put(entry);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
+    });
+    return undefined;
+  } catch {
+    const raw = localStorage.getItem('fallback_routine_logs');
+    const existing: RoutineDayLog[] = raw ? JSON.parse(raw) : [];
+    const mergedById = new Map<string, RoutineDayLog>();
+    for (const item of existing) {
+      mergedById.set(item.id, item);
+    }
+    for (const item of entries) {
+      mergedById.set(item.id, item);
+    }
+    const updated = Array.from(mergedById.values());
+    localStorage.setItem('fallback_routine_logs', JSON.stringify(updated));
+    return updated;
+  }
+}
+
 export async function importMoodistoryCsvOrJson(rawContent: string): Promise<number> {
   const trimmed = rawContent.trim();
   if (!trimmed) return 0;
 
-  let importedCount = 0;
+  const routinesToSave: RoutineItem[] = [];
+  const routineLogsToSave: RoutineDayLog[] = [];
+  const logsToSave: MoodLog[] = [];
 
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
     const parsed = JSON.parse(trimmed);
@@ -700,7 +840,7 @@ export async function importMoodistoryCsvOrJson(rawContent: string): Promise<num
       if (Array.isArray(parsed.routines)) {
         for (const r of parsed.routines) {
           if (r && typeof r.id === 'string' && typeof r.title === 'string') {
-            await saveRoutine({
+            routinesToSave.push({
               id: r.id,
               title: r.title,
               icon: typeof r.icon === 'string' ? r.icon : 'Circle',
@@ -716,7 +856,7 @@ export async function importMoodistoryCsvOrJson(rawContent: string): Promise<num
       if (Array.isArray(parsed.routineLogs)) {
         for (const rl of parsed.routineLogs) {
           if (rl && typeof rl.dateKey === 'string' && typeof rl.routineId === 'string') {
-            await saveRoutineDayLog({
+            routineLogsToSave.push({
               id: rl.id || `${rl.dateKey}_${rl.routineId}`,
               dateKey: rl.dateKey,
               routineId: rl.routineId,
@@ -733,7 +873,7 @@ export async function importMoodistoryCsvOrJson(rawContent: string): Promise<num
       for (let i = 0; i < logsArr.length; i++) {
         const item = logsArr[i];
         if (item && typeof item.timestamp === 'number' && typeof item.mood === 'number') {
-          await saveLog({
+          logsToSave.push({
             id: item.id || `import-${item.timestamp}-${i}`,
             timestamp: item.timestamp,
             mood: Math.min(5, Math.max(1, Math.round(item.mood))) as MoodLevel,
@@ -743,82 +883,93 @@ export async function importMoodistoryCsvOrJson(rawContent: string): Promise<num
             note: item.note,
             imageDataUrl: item.imageDataUrl,
           });
-          importedCount++;
         }
       }
-      return importedCount;
-    }
-
-    const arr = Array.isArray(parsed) ? parsed : [parsed];
-    for (let i = 0; i < arr.length; i++) {
-      const item = arr[i];
-      if (typeof item.timestamp === 'number' && typeof item.mood === 'number') {
-        // Native MoodLog format
-        await saveLog({
-          id: item.id || `import-${item.timestamp}-${i}`,
-          timestamp: item.timestamp,
-          mood: Math.min(5, Math.max(1, Math.round(item.mood))) as MoodLevel,
-          weather: item.weather,
-          sensations: Array.isArray(item.sensations) ? item.sensations : [],
-          activities: Array.isArray(item.activities) ? item.activities : [],
-          note: item.note,
-          imageDataUrl: item.imageDataUrl,
-        });
-        importedCount++;
-      } else if (typeof item.date === 'number' && typeof item.mood === 'number') {
-        // Moodistory JSON export format stores wall-clock time as UTC epoch ms
-        const correctedTs = item.date - 9 * 60 * 60 * 1000;
-        const evNames = Array.isArray(item.events)
-          ? item.events.map((e: { name?: string }) => e.name || '').join('|')
-          : '';
-        const note = (item.notes || '').trim();
-        const mapped = mapMoodistoryEventsAndNotes(evNames, note);
-        await saveLog({
-          id: `moodistory-v2-${correctedTs}-${i}`,
-          timestamp: correctedTs,
-          mood: Math.min(5, Math.max(1, Math.round(item.mood))) as MoodLevel,
-          weather: mapped.weather,
-          sensations: mapped.sensations,
-          activities: mapped.activities,
-          note: note || undefined,
-        });
-        importedCount++;
+    } else {
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i];
+        if (item && typeof item.timestamp === 'number' && typeof item.mood === 'number') {
+          // Native MoodLog format
+          logsToSave.push({
+            id: item.id || `import-${item.timestamp}-${i}`,
+            timestamp: item.timestamp,
+            mood: Math.min(5, Math.max(1, Math.round(item.mood))) as MoodLevel,
+            weather: item.weather,
+            sensations: Array.isArray(item.sensations) ? item.sensations : [],
+            activities: Array.isArray(item.activities) ? item.activities : [],
+            note: item.note,
+            imageDataUrl: item.imageDataUrl,
+          });
+        } else if (item && typeof item.date === 'number' && typeof item.mood === 'number') {
+          // Moodistory JSON export format stores wall-clock time as UTC epoch ms
+          const correctedTs = item.date - 9 * 60 * 60 * 1000;
+          const evNames = Array.isArray(item.events)
+            ? item.events.map((e: { name?: string }) => e.name || '').join('|')
+            : '';
+          const note = (item.notes || '').trim();
+          const mapped = mapMoodistoryEventsAndNotes(evNames, note);
+          logsToSave.push({
+            id: `moodistory-v2-${correctedTs}-${i}`,
+            timestamp: correctedTs,
+            mood: Math.min(5, Math.max(1, Math.round(item.mood))) as MoodLevel,
+            weather: mapped.weather,
+            sensations: mapped.sensations,
+            activities: mapped.activities,
+            note: note || undefined,
+          });
+        }
       }
     }
-    return importedCount;
+  } else {
+    // Moodistory CSV format: date,mood,events,notesAndThoughts,locationName,locationLatitude,locationLongitude,hasImage
+    const lines = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (i === 0 && line.toLowerCase().startsWith('date,mood')) continue;
+      const cols = parseCsvLine(line);
+      if (cols.length < 2) continue;
+      const dateStr = cols[0].trim();
+      const moodVal = Number(cols[1].trim());
+      if (!dateStr || isNaN(moodVal)) continue;
+
+      const ts = new Date(dateStr.replace(' ', 'T')).getTime();
+      if (isNaN(ts)) continue;
+
+      const eventsStr = (cols[2] || '').trim();
+      const noteText = (cols[3] || '').replace(/#$/, '').trim();
+      const mapped = mapMoodistoryEventsAndNotes(eventsStr, noteText);
+
+      logsToSave.push({
+        id: `moodistory-${ts}-${i}`,
+        timestamp: ts,
+        mood: Math.min(5, Math.max(1, Math.round(moodVal))) as MoodLevel,
+        weather: mapped.weather,
+        sensations: mapped.sensations,
+        activities: mapped.activities,
+        note: noteText || undefined,
+      });
+    }
   }
 
-  // Moodistory CSV format: date,mood,events,notesAndThoughts,locationName,locationLatitude,locationLongitude,hasImage
-  const lines = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (i === 0 && line.toLowerCase().startsWith('date,mood')) continue;
-    const cols = parseCsvLine(line);
-    if (cols.length < 2) continue;
-    const dateStr = cols[0].trim();
-    const moodVal = Number(cols[1].trim());
-    if (!dateStr || isNaN(moodVal)) continue;
+  let updatedFallbackRoutines: RoutineItem[] | undefined;
+  let updatedFallbackRoutineLogs: RoutineDayLog[] | undefined;
 
-    const ts = new Date(dateStr.replace(' ', 'T')).getTime();
-    if (isNaN(ts)) continue;
-
-    const eventsStr = (cols[2] || '').trim();
-    const noteText = (cols[3] || '').replace(/#$/, '').trim();
-    const mapped = mapMoodistoryEventsAndNotes(eventsStr, noteText);
-
-    await saveLog({
-      id: `moodistory-${ts}-${i}`,
-      timestamp: ts,
-      mood: Math.min(5, Math.max(1, Math.round(moodVal))) as MoodLevel,
-      weather: mapped.weather,
-      sensations: mapped.sensations,
-      activities: mapped.activities,
-      note: noteText || undefined,
-    });
-    importedCount++;
+  if (routinesToSave.length > 0) {
+    updatedFallbackRoutines = await upsertRoutinesBatch(routinesToSave);
+  }
+  if (routineLogsToSave.length > 0) {
+    updatedFallbackRoutineLogs = await upsertRoutineLogsBatch(routineLogsToSave);
+  }
+  if (routinesToSave.length > 0 || routineLogsToSave.length > 0) {
+    await syncRoutineProgressToWidgetStorage(updatedFallbackRoutines, updatedFallbackRoutineLogs);
+  }
+  if (logsToSave.length > 0) {
+    const updatedFallbackLogs = await upsertLogsBatch(logsToSave);
+    await syncLogsToWidgetStorage(updatedFallbackLogs);
   }
 
-  return importedCount;
+  return logsToSave.length;
 }
 
 function mergeHybridConfig(raw: unknown): HybridNotificationConfig {
