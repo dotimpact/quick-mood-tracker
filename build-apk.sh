@@ -15,7 +15,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 echo "0. Building web bundle and syncing to Android assets..."
 cd "$PROJECT_DIR"
-npm run build
+ANDROID_INLINE_BUNDLE=1 npm run build
 rm -rf "$MAIN_DIR/assets/www"
 mkdir -p "$MAIN_DIR/assets/www"
 cp -R "$PROJECT_DIR/dist/"* "$MAIN_DIR/assets/www/"
