@@ -165,7 +165,7 @@ export const PixelsView: React.FC<PixelsViewProps> = ({
                   type="button"
                   onClick={() => setInspectedLogId(log.id)}
                   aria-label={`${formatInspectorDateTime(log.timestamp)} ${preset.hint}`}
-                  className={`aspect-square rounded-[4px] transition-all focus:outline-none ${
+                  className={`aspect-square rounded-[4px] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#16171B] ${
                     isInspected ? 'ring-[1.5px] ring-white' : ''
                   } ${isDimmed ? 'opacity-25' : 'opacity-100'}`}
                   style={{ backgroundColor: preset.color }}
@@ -210,7 +210,7 @@ export const PixelsView: React.FC<PixelsViewProps> = ({
                 onClick={() => onSelectMoodFilter(isSelected ? null : level)}
                 aria-label={preset.hint}
                 aria-pressed={isSelected}
-                className="flex-1 min-h-[38px] rounded-full border flex items-center justify-center gap-1.5 px-2 transition-all active:scale-95 focus:outline-none"
+                className="flex-1 min-h-[38px] rounded-full border flex items-center justify-center gap-1.5 px-2 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#16171B]"
                 style={{
                   backgroundColor: isSelected ? preset.bgSoft : 'transparent',
                   borderColor: isSelected
@@ -236,7 +236,7 @@ export const PixelsView: React.FC<PixelsViewProps> = ({
           <button
             type="button"
             onClick={() => onEditLog(inspectedLog)}
-            className="w-full bg-[#111214] border border-zinc-800/80 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs text-left hover:border-zinc-700 transition-colors"
+            className="w-full bg-[#111214] border border-zinc-800/80 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs text-left hover:border-zinc-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#16171B]"
           >
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <span className="font-mono text-zinc-400 shrink-0">
@@ -270,10 +270,22 @@ export const PixelsView: React.FC<PixelsViewProps> = ({
       </section>
 
       {/* Block 2: ROUTINE PIXELS */}
-      <section className="bg-[#16171B] border border-zinc-800/80 rounded-2xl p-4 space-y-3">
-        <div className="text-[11px] font-mono text-zinc-500 flex justify-between">
-          <span>ROUTINE PIXELS</span>
-          <span>LAST 14 DAYS</span>
+      <section className="bg-[#16171B] border border-zinc-800/80 rounded-2xl p-4 space-y-3 overflow-hidden">
+        <div className="space-y-1">
+          <div className="text-[11px] font-mono text-zinc-500 flex justify-between">
+            <span>ROUTINE PIXELS</span>
+            <span>LAST 14 DAYS</span>
+          </div>
+
+          {activeRoutines.length > 0 && last14Days.length > 0 && (
+            <div
+              aria-label={`対象期間 ${last14Days[0].label}〜${last14Days[last14Days.length - 1].label}`}
+              className="text-[11px] font-mono text-zinc-500 flex justify-between tabular-nums"
+            >
+              <span>{last14Days[0].label}</span>
+              <span>{last14Days[last14Days.length - 1].label}</span>
+            </div>
+          )}
         </div>
 
         {activeRoutines.length === 0 ? (
@@ -310,22 +322,34 @@ export const PixelsView: React.FC<PixelsViewProps> = ({
               const rate = Math.round((completedDays / 14) * 100);
 
               return (
-                <div
-                  key={routine.id}
-                  className="flex items-center justify-between gap-2.5 py-1"
-                >
-                  <div className="flex items-center gap-2 min-w-0 w-28 shrink-0">
-                    <MinimalIcon
-                      name={routine.icon}
-                      size={15}
-                      className="text-zinc-400 shrink-0"
-                    />
-                    <span className="text-xs text-zinc-300 truncate">
-                      {routine.title}
+                <div key={routine.id} className="space-y-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <MinimalIcon
+                        name={routine.icon}
+                        size={16}
+                        className="text-zinc-400 shrink-0"
+                      />
+                      <span className="text-sm text-zinc-200 truncate">
+                        {routine.title}
+                      </span>
+                    </div>
+
+                    <span
+                      className="font-mono text-xs tabular-nums shrink-0"
+                      style={{
+                        color: completedDays > 0 ? lastCompletedColor : '#71717A',
+                      }}
+                    >
+                      {rate}%
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div
+                    role="group"
+                    aria-label={`${routine.title} 14日間の記録`}
+                    className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1 min-[360px]:gap-1.5 w-full"
+                  >
                     {dayNodes.map((day) => (
                       <button
                         key={day.key}
@@ -333,20 +357,16 @@ export const PixelsView: React.FC<PixelsViewProps> = ({
                         onClick={() => onOpenRoutineDate(day.key)}
                         aria-label={`${routine.title} ${day.label}`}
                         title={`${day.label} · ${routine.title}`}
-                        className="w-2.5 h-4 rounded-[3px] transition-opacity hover:opacity-80 focus:outline-none"
-                        style={{ backgroundColor: day.pillColor }}
-                      />
+                        className="group min-h-[44px] w-full flex items-center justify-center rounded-md focus:outline-none"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="block w-full h-7 rounded-md transition-opacity group-hover:opacity-80 group-focus-visible:ring-2 group-focus-visible:ring-[#68B088] group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-[#16171B]"
+                          style={{ backgroundColor: day.pillColor }}
+                        />
+                      </button>
                     ))}
                   </div>
-
-                  <span
-                    className="w-10 text-right font-mono text-xs shrink-0"
-                    style={{
-                      color: completedDays > 0 ? lastCompletedColor : '#71717A',
-                    }}
-                  >
-                    {rate}%
-                  </span>
                 </div>
               );
             })}

@@ -1,4 +1,9 @@
-import { AppSettings } from '../types';
+import { AppSettings, MoodLog, WeekdayIndex, WeeklyNotificationPlan } from '../types';
+import {
+  buildWeeklyNotificationPlan,
+  getNotificationBodyForKind,
+  serializeWeeklyPlanForNative,
+} from './adaptiveNotification';
 
 const NOTIFICATION_TITLE = 'Mood';
 const NOTIFICATION_BODY = '今の気分・体感をワンタップで記録';
@@ -6,29 +11,57 @@ const NOTIFICATION_BODY = '今の気分・体感をワンタップで記録';
 interface AndroidNativeBridge {
   syncWidget?: (mood: number, ts: number, photo: string) => void;
   syncNotifications?: (enabled: boolean, timesCsv: string) => void;
+  syncWeeklyNotifications?: (
+    enabled: boolean,
+    weeklyScheduleJson: string,
+    cooldownMinutes: number
+  ) => void;
   requestNotificationPermission?: () => boolean;
   hasNotificationPermission?: () => boolean;
   sendTestNotification?: () => boolean;
 }
+
+let lastNativeSyncSignature = '';
 
 function getAndroidBridge(): AndroidNativeBridge | undefined {
   if (typeof window === 'undefined') return undefined;
   return (window as unknown as { AndroidBridge?: AndroidNativeBridge }).AndroidBridge;
 }
 
-export function syncNativeNotifications(settings: AppSettings): void {
+export function syncNativeNotifications(
+  settings: AppSettings,
+  logs: MoodLog[] = [],
+  precomputedPlan?: WeeklyNotificationPlan
+): WeeklyNotificationPlan {
+  const plan = precomputedPlan ?? buildWeeklyNotificationPlan(settings, logs);
   try {
     const bridge = getAndroidBridge();
-    if (bridge && typeof bridge.syncNotifications === 'function') {
-      const enabledTimesCsv = settings.slots
-        .filter((s) => s.enabled && /^\d{2}:\d{2}$/.test(s.time))
-        .map((s) => s.time)
-        .join(',');
-      bridge.syncNotifications(settings.notificationsEnabled, enabledTimesCsv);
+    if (bridge) {
+      const weeklyJson = serializeWeeklyPlanForNative(plan);
+      const signature = `${settings.notificationsEnabled}|${plan.cooldownMinutes}|${weeklyJson}`;
+      if (signature !== lastNativeSyncSignature) {
+        if (typeof bridge.syncWeeklyNotifications === 'function') {
+          bridge.syncWeeklyNotifications(
+            settings.notificationsEnabled,
+            weeklyJson,
+            plan.cooldownMinutes
+          );
+          lastNativeSyncSignature = signature;
+        } else if (typeof bridge.syncNotifications === 'function') {
+          const todayDow = new Date().getDay() as WeekdayIndex;
+          const enabledTimesCsv = plan.days[todayDow]
+            .filter((s) => s.enabled && /^\d{2}:\d{2}$/.test(s.time))
+            .map((s) => s.time)
+            .join(',');
+          bridge.syncNotifications(settings.notificationsEnabled, enabledTimesCsv);
+          lastNativeSyncSignature = signature;
+        }
+      }
     }
   } catch {
     // Ignore when not in Android WebView
   }
+  return plan;
 }
 
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
@@ -151,12 +184,14 @@ function formatCurrentTimeSlot(date: Date): { hhmm: string; minuteKey: string } 
 
 export function startNotificationScheduler(
   getSettings: () => AppSettings,
+  getPlan: () => WeeklyNotificationPlan,
+  getLatestLogTimestamp: () => number | undefined,
   onTriggerInApp?: () => void
 ): () => void {
   let lastTriggeredMinute = '';
 
-  // Ensure Android native AlarmManager is synced with current settings
-  syncNativeNotifications(getSettings());
+  // Ensure Android native AlarmManager is synced with current weekly plan
+  syncNativeNotifications(getSettings(), [], getPlan());
 
   const checkAndTrigger = () => {
     const settings = getSettings();
@@ -171,18 +206,36 @@ export function startNotificationScheduler(
       return;
     }
 
-    const hasMatchingSlot = settings.slots.some(
+    const plan = getPlan();
+    const weekday = now.getDay() as WeekdayIndex;
+    const matchingSlot = plan.days[weekday]?.find(
       (slot) => slot.enabled && slot.time === hhmm
     );
 
-    if (!hasMatchingSlot) {
+    if (!matchingSlot) {
+      return;
+    }
+
+    // Smart skip if the user just recorded a mood within cooldownMinutes
+    const latestTs = getLatestLogTimestamp();
+    if (
+      plan.cooldownMinutes > 0 &&
+      latestTs &&
+      now.getTime() - latestTs >= 0 &&
+      now.getTime() - latestTs < plan.cooldownMinutes * 60_000
+    ) {
+      lastTriggeredMinute = minuteKey;
       return;
     }
 
     lastTriggeredMinute = minuteKey;
 
     const bridge = getAndroidBridge();
-    const hasNativeScheduler = Boolean(bridge && typeof bridge.syncNotifications === 'function');
+    const hasNativeScheduler = Boolean(
+      bridge &&
+        (typeof bridge.syncWeeklyNotifications === 'function' ||
+          typeof bridge.syncNotifications === 'function')
+    );
 
     if (
       !hasNativeScheduler &&
@@ -192,7 +245,7 @@ export function startNotificationScheduler(
     ) {
       try {
         new Notification(NOTIFICATION_TITLE, {
-          body: NOTIFICATION_BODY,
+          body: getNotificationBodyForKind(matchingSlot.kind),
           silent: false,
         });
       } catch {

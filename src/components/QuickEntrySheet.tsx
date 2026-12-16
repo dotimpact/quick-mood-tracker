@@ -339,7 +339,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                 </div>
                 <span
                   style={isSelected ? { color: preset.color } : undefined}
-                  className={`text-xs leading-none transition-colors ${
+                  className={`text-xs leading-tight text-center transition-colors ${
                     isSelected ? 'font-semibold' : 'text-zinc-400'
                   }`}
                 >

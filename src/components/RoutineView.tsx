@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { RoutineDayLog, RoutineItem } from '../types';
 import { ROUTINE_ICON_OPTIONS } from '../constants/presets';
 import {
@@ -19,6 +19,7 @@ export interface RoutineViewProps {
   onUpdateRoutine: (item: RoutineItem) => void;
   onReorderRoutines: (items: RoutineItem[]) => void;
   onDeleteRoutine: (id: string) => void;
+  highlightedRoutineId?: string | null;
   accentColor?: string;
 }
 
@@ -54,6 +55,7 @@ export const RoutineView: React.FC<RoutineViewProps> = ({
   onUpdateRoutine,
   onReorderRoutines,
   onDeleteRoutine,
+  highlightedRoutineId = null,
   accentColor = '#68B088',
 }) => {
   const [isEditMode, setIsEditMode] = useState(false);
@@ -101,6 +103,14 @@ export const RoutineView: React.FC<RoutineViewProps> = ({
         .sort((a, b) => a.order - b.order),
     [routines, selectedDateKey, dayLogMap]
   );
+
+  useEffect(() => {
+    if (!highlightedRoutineId || isEditMode) return;
+    const el = document.querySelector<HTMLElement>(
+      `[data-routine-id="${CSS.escape(highlightedRoutineId)}"]`
+    );
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [highlightedRoutineId, isEditMode, visibleRoutinesForDate]);
 
   const openCommentEditor = (routineId: string) => {
     const existingComment = dayLogMap.get(routineId)?.comment || '';
@@ -425,15 +435,17 @@ export const RoutineView: React.FC<RoutineViewProps> = ({
             const completed = Boolean(log?.completed);
             const comment = log?.comment || '';
             const isEditingComment = editingCommentRoutineId === routine.id;
+            const isHighlighted = highlightedRoutineId === routine.id;
 
             return (
               <div
                 key={routine.id}
-                className={`rounded-2xl border px-3.5 py-3 transition-colors ${
+                data-routine-id={routine.id}
+                className={`rounded-2xl border px-3.5 py-3 transition-all duration-500 ${
                   completed
                     ? 'border-[#68B088]/40 bg-[#68B088]/[0.06]'
                     : 'border-zinc-800/80 bg-[#16171B]'
-                }`}
+                } ${isHighlighted ? 'ring-2 ring-[#68B088]/70' : ''}`}
               >
                 <div className="flex items-center gap-3">
                   <button

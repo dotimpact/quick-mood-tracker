@@ -27,7 +27,7 @@ export BUILD_VERSION
 echo "   build version: $BUILD_VERSION"
 
 echo "0. Building web bundle and syncing to Android assets..."
-npm run build
+ANDROID_INLINE_BUNDLE=1 npm run build
 rm -rf "$MAIN_DIR/assets/www"
 mkdir -p "$MAIN_DIR/assets/www"
 cp -R "$PROJECT_DIR/dist/"* "$MAIN_DIR/assets/www/"
@@ -65,7 +65,9 @@ echo "3. Compiling R.java and Kotlin sources..."
   "$MAIN_DIR/java/com/minimal/moodtracker/DailySyncManager.kt" \
   "$MAIN_DIR/java/com/minimal/moodtracker/QuickMoodWidgetProvider.kt" \
   "$MAIN_DIR/java/com/minimal/moodtracker/PhotoMoodWidgetProvider.kt" \
-  "$MAIN_DIR/java/com/minimal/moodtracker/ReminderReceiver.kt"
+  "$MAIN_DIR/java/com/minimal/moodtracker/ReminderReceiver.kt" \
+  "$MAIN_DIR/java/com/minimal/moodtracker/RoutineReminderPlan.kt" \
+  "$MAIN_DIR/java/com/minimal/moodtracker/RoutineReminderReceiver.kt"
 
 echo "4. Converting classes + kotlin-stdlib to DEX with d8..."
 CLASS_FILES=($BUILD_DIR/classes/**/*.class)

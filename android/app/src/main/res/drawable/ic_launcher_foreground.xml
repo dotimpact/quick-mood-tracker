@@ -4,21 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Left eye dot (Calm Sage Green #68B088) -->
+    <!-- Eyes -->
+    <path
+        android:fillColor="#F4F4F5"
+        android:pathData="M45.563,42.961m-3.094,0a3.094,3.094 0,1 1,6.188 0a3.094,3.094 0,1 1,-6.188 0" />
+    <path
+        android:fillColor="#F4F4F5"
+        android:pathData="M62.438,42.961m-3.094,0a3.094,3.094 0,1 1,6.188 0a3.094,3.094 0,1 1,-6.188 0" />
+    <!-- Smile: mood levels 1 (left) to 5 (right) -->
+    <path
+        android:fillColor="#C97076"
+        android:pathData="M36.984,54.211m-4.078,0a4.078,4.078 0,1 1,8.156 0a4.078,4.078 0,1 1,-8.156 0" />
+    <path
+        android:fillColor="#8E7DBE"
+        android:pathData="M44.156,61.453m-4.078,0a4.078,4.078 0,1 1,8.156 0a4.078,4.078 0,1 1,-8.156 0" />
+    <path
+        android:fillColor="#729BBE"
+        android:pathData="M54,64.055m-4.078,0a4.078,4.078 0,1 1,8.156 0a4.078,4.078 0,1 1,-8.156 0" />
     <path
         android:fillColor="#68B088"
-        android:pathData="M43.5,43.5m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
-
-    <!-- Right eye dot (Warm Ochre #E5A93C) -->
+        android:pathData="M63.844,61.453m-4.078,0a4.078,4.078 0,1 1,8.156 0a4.078,4.078 0,1 1,-8.156 0" />
     <path
         android:fillColor="#E5A93C"
-        android:pathData="M64.5,43.5m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
-
-    <!-- Gentle minimal off-white smile curve -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M37,54.5C40.5,64.5 46.8,69 54,69C61.2,69 67.5,64.5 71,54.5"
-        android:strokeWidth="4.6"
-        android:strokeColor="#EAEAE6"
-        android:strokeLineCap="round" />
+        android:pathData="M71.016,54.211m-4.078,0a4.078,4.078 0,1 1,8.156 0a4.078,4.078 0,1 1,-8.156 0" />
 </vector>
