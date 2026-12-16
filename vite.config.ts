@@ -74,6 +74,9 @@ const isAndroidInlineBundle = process.env.ANDROID_INLINE_BUNDLE === '1';
 export default defineConfig({
   base: './',
   plugins: [react(), ...(isAndroidInlineBundle ? [androidInlineBundlePlugin()] : [])],
+  define: {
+    __BUILD_VERSION__: JSON.stringify(process.env.BUILD_VERSION ?? 'dev'),
+  },
   ...(isAndroidInlineBundle
     ? {
         build: {
