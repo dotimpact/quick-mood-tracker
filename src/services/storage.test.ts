@@ -454,6 +454,27 @@ describe('storage openDB caching and batch import', () => {
       expect(log2?.sensations).toEqual(expect.arrayContaining(['tired']));
       expect(log2?.activities).toEqual(expect.arrayContaining(['bath']));
     });
+
+    it('maps 雪 in Moodistory notes to snowy, over 雨 and くもり but under 晴', async () => {
+      const csv = [
+        'date,mood,events,notesAndThoughts',
+        '2026-12-20 09:00:00,3,,雪が降ってきた',
+        '2026-12-20 12:00:00,3,,雨から雪に変わった',
+        '2026-12-20 15:00:00,3,,どんより天気で雪',
+        '2026-12-20 18:00:00,3,,雪が止んで晴れた',
+      ].join('\n');
+
+      const count = await importMoodistoryCsvOrJson(csv);
+      expect(count).toBe(4);
+
+      const logs = await getAllLogs();
+      const weatherAt = (time: string) =>
+        logs.find((l) => l.timestamp === new Date(`2026-12-20T${time}`).getTime())?.weather;
+      expect(weatherAt('09:00:00')).toBe('snowy');
+      expect(weatherAt('12:00:00')).toBe('snowy');
+      expect(weatherAt('15:00:00')).toBe('snowy');
+      expect(weatherAt('18:00:00')).toBe('sunny');
+    });
   });
 
   describe('localStorage fallback batching', () => {

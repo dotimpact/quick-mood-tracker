@@ -59,6 +59,7 @@ export const WEATHER_PRESETS: IconPreset[] = [
   { id: 'partly', icon: 'CloudSun', hint: '薄曇り' },
   { id: 'cloudy', icon: 'Cloud', hint: 'くもり' },
   { id: 'rainy', icon: 'CloudRain', hint: '雨' },
+  { id: 'snowy', icon: 'CloudSnow', hint: '雪' },
   { id: 'windy', icon: 'Wind', hint: '風' },
 ];
 
