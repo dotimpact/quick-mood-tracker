@@ -698,6 +698,7 @@ function mapMoodistoryEventsAndNotes(
   if (noteText.includes('眠い')) sensations.add('sleepy');
   if (noteText.includes('どんより天気') || noteText.includes('曇')) weather = 'cloudy';
   if (noteText.includes('雨')) weather = 'rainy';
+  if (noteText.includes('雪')) weather = 'snowy';
   if (noteText.includes('晴')) weather = 'sunny';
 
   return {
