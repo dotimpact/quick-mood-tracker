@@ -5,6 +5,7 @@ import { compressImageFile } from '../services/imageUtils';
 import { haptic } from '../services/haptics';
 import { PresetRef, rankFrequentPresets } from '../services/frequentPresets';
 import { getCalendarDayKey } from '../services/storage';
+import { resolveSheetMood } from '../services/quickEntryMood';
 import {
   RECENT_DAY_LABELS,
   calendarDaysAgo,
@@ -79,7 +80,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   onSave,
   onDelete,
 }) => {
-  const [mood, setMood] = useState<MoodLevel>(initialMood ?? 3);
+  const [mood, setMood] = useState<MoodLevel>(resolveSheetMood(editingLog, initialMood));
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [activeTab, setActiveTab] = useState<PresetCategoryKey>(DEFAULT_TAB);
   const [frequent, setFrequent] = useState<PresetRef[]>([]);
@@ -119,13 +120,12 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setFrequent(rankFrequentPresets(logs, startTime ?? Date.now()));
     setIsTimePanelOpen(false);
 
+    setMood(resolveSheetMood(editingLog, initialMood));
     if (editingLog) {
-      setMood(editingLog.mood);
       setSelection(selectionFromLog(editingLog));
       setNote(editingLog.note ?? '');
       setImageDataUrl(editingLog.imageDataUrl);
     } else {
-      setMood(initialMood ?? 3);
       setSelection(EMPTY_SELECTION);
       setNote('');
       setImageDataUrl(undefined);

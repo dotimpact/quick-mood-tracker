@@ -47,6 +47,11 @@ import { LogTimeline } from './components/LogTimeline';
 import { RoutineView } from './components/RoutineView';
 import { PixelsView } from './components/PixelsView';
 import { SettingsModal } from './components/SettingsModal';
+import {
+  DEFAULT_QUICK_ENTRY_MOOD,
+  getAddButtonMood,
+  isMoodLevel,
+} from './services/quickEntryMood';
 
 export const App: React.FC = () => {
   const [logs, setLogs] = useState<MoodLog[]>([]);
@@ -61,7 +66,7 @@ export const App: React.FC = () => {
 
   // Quick Entry Sheet states
   const [isSheetOpen, setIsSheetOpen] = useState<boolean>(false);
-  const [sheetInitialMood, setSheetInitialMood] = useState<MoodLevel>(4);
+  const [sheetInitialMood, setSheetInitialMood] = useState<MoodLevel>(DEFAULT_QUICK_ENTRY_MOOD);
   const [sheetInitialImage, setSheetInitialImage] = useState<string | undefined>(undefined);
   const [editingLog, setEditingLog] = useState<MoodLog | null>(null);
   const [highlightedLogId, setHighlightedLogId] = useState<string | null>(null);
@@ -232,11 +237,12 @@ export const App: React.FC = () => {
       }
     };
 
-    if (moodParam >= 1 && moodParam <= 5) {
-      setSheetInitialMood(moodParam as MoodLevel);
+    if (isMoodLevel(moodParam)) {
+      setSheetInitialMood(moodParam);
       setIsSheetOpen(true);
       clearQueryParams();
     } else if (openSheetParam === '1') {
+      setSheetInitialMood(DEFAULT_QUICK_ENTRY_MOOD);
       setIsSheetOpen(true);
       clearQueryParams();
     } else if (tabParam) {
@@ -259,12 +265,13 @@ export const App: React.FC = () => {
         }
       }
       const m = custom.detail?.mood;
-      if (m && m >= 1 && m <= 5) {
+      if (isMoodLevel(m)) {
         setEditingLog(null);
         setSheetInitialMood(m);
         setIsSheetOpen(true);
       } else if (custom.detail?.openSheet) {
         setEditingLog(null);
+        setSheetInitialMood(DEFAULT_QUICK_ENTRY_MOOD);
         setIsSheetOpen(true);
       }
     };
@@ -278,6 +285,7 @@ export const App: React.FC = () => {
       if (dataUrl) {
         if (custom.detail?.isNewEntry) {
           setEditingLog(null);
+          setSheetInitialMood(DEFAULT_QUICK_ENTRY_MOOD);
         }
         setSheetInitialImage(dataUrl);
         setIsSheetOpen(true);
@@ -338,13 +346,14 @@ export const App: React.FC = () => {
       () => weeklyPlanRef.current,
       () => latestLogTsRef.current,
       () => {
+        setSheetInitialMood(DEFAULT_QUICK_ENTRY_MOOD);
         setIsSheetOpen(true);
       }
     );
     return stop;
   }, []);
 
-  const handleOpenQuickEntry = useCallback((mood: MoodLevel = 4) => {
+  const handleOpenQuickEntry = useCallback((mood: MoodLevel = DEFAULT_QUICK_ENTRY_MOOD) => {
     setEditingLog(null);
     setSheetInitialImage(undefined);
     setSheetInitialMood(mood);
@@ -604,7 +613,7 @@ export const App: React.FC = () => {
     return count;
   };
 
-  const latestMood: MoodLevel = logs[0]?.mood || 4;
+  const latestMood: MoodLevel = getAddButtonMood(logs);
   const activeMoodPreset = MOOD_PRESETS[latestMood];
   const activeColor = activeMoodPreset.color;
 
